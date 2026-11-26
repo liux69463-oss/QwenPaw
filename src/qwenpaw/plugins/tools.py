@@ -58,6 +58,8 @@ class ToolSpec:
     icon: str = "🔧"
     config_fields: tuple[ConfigField, ...] = ()
     timeout: float | None = None
+    hidden: bool = False
+    no_persist: bool = False
 
 
 @dataclass(frozen=True)

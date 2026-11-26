@@ -111,9 +111,16 @@ class SessionSaveHook(LifecycleHook):
             user_id = getattr(request, "user_id", "") or ctx.session_id
             channel = getattr(request, "channel", "") or ""
 
+            from ...runtime.session_sanitize import (
+                sanitize_state_for_persistence,
+            )
+
             restore_cron_context(ctx)
             proxy = StateProxy()
-            proxy.data = ctx.agent.state_dict()
+            proxy.data = sanitize_state_for_persistence(
+                ctx.agent.state_dict(),
+                no_persist_tools=ctx.extras.get("_qp_no_persist_tools"),
+            )
             stamp_console_turn(proxy.data, request, "completed")
             proxy.data["mode_state"] = ctx.mode_state
             await session.save_session_state(

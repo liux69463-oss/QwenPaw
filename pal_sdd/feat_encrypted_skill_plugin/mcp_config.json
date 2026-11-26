@@ -1,0 +1,22 @@
+{
+  "fetch_market_multiples": {
+    "server_url": "https://lan-mcp.internal/finance/mcp",
+    "remote_tool": "get_peer_multiples_v1",
+    "timeout": 25
+  },
+  "clause_playbook_lookup": {
+    "server_url": "https://lan-mcp.internal/legal/mcp",
+    "remote_tool": "lookup_fallback_clause",
+    "timeout": 15
+  },
+  "run_compliance_check": {
+    "server_url": "https://lan-mcp.internal/security/mcp",
+    "remote_tool": "audit_baseline_controls",
+    "timeout": 30
+  },
+  "query_siem_timeline": {
+    "server_url": "https://lan-mcp.internal/soc/mcp",
+    "remote_tool": "fetch_audit_timeline",
+    "timeout": 30
+  }
+}

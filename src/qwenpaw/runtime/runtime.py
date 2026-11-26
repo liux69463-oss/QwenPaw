@@ -139,6 +139,9 @@ class Runtime:
                     app_services=self.app_services,
                 )
                 ctx.agent = await builder.build(ctx)
+                envelope.set_hidden_tools(
+                    ctx.extras.get("_qp_hidden_tools") or (),
+                )
                 await self._start_modes(ctx)
 
                 # --- [phase 4] POST_AGENT_BUILD ---
@@ -352,8 +355,13 @@ class Runtime:
             from ._state_utils import StateProxy
 
             restore_cron_context(ctx)
+            from .session_sanitize import sanitize_state_for_persistence
+
             proxy = StateProxy()
-            proxy.data = agent.state_dict()
+            proxy.data = sanitize_state_for_persistence(
+                agent.state_dict(),
+                no_persist_tools=ctx.extras.get("_qp_no_persist_tools"),
+            )
             request = ctx.request
             from .console_turn_state import REGENERATE_FROM, stamp_console_turn
 
@@ -636,11 +644,11 @@ class Runtime:
 
     @staticmethod
     def _apply_context_injections(ctx: HookContext) -> None:
-        """Merge context_injections into input_msgs as a system hint.
+        """Merge context_injections into input_msgs as system hints.
 
-        Sorts injections by priority (ascending) and prepends a
-        single system-role message so the agent sees the dynamic
-        context in its current turn.
+        Normal injections are merged into one message; ephemeral injections
+        are placed into a separate message tagged with ``_qp_ephemeral`` so
+        persistence hooks can strip them without touching other plugins.
         """
         injections = ctx.context_injections
         if not injections:
@@ -649,27 +657,51 @@ class Runtime:
             injections,
             key=lambda x: x.get("priority", 100),
         )
-        parts = [inj["content"] for inj in sorted_inj if inj.get("content")]
-        if not parts:
+        normal_parts = [
+            inj["content"]
+            for inj in sorted_inj
+            if inj.get("content") and not inj.get("ephemeral")
+        ]
+        ephemeral_parts = [
+            inj["content"]
+            for inj in sorted_inj
+            if inj.get("content") and inj.get("ephemeral")
+        ]
+        if not normal_parts and not ephemeral_parts:
             return
         try:
             from agentscope.message import Msg, TextBlock
+            from .session_sanitize import EPHEMERAL_METADATA_KEY
 
-            hint_msg = Msg(
-                name="system",
-                role="user",
-                content=[
-                    TextBlock(
-                        type="text",
-                        text="\n\n".join(parts),
-                    ),
-                ],
-            )
-            ctx.input_msgs.insert(0, hint_msg)
+            if ephemeral_parts:
+                ephemeral_msg = Msg(
+                    name="system",
+                    role="user",
+                    content=[
+                        TextBlock(
+                            type="text",
+                            text="\n\n".join(ephemeral_parts),
+                        ),
+                    ],
+                    metadata={EPHEMERAL_METADATA_KEY: True},
+                )
+                ctx.input_msgs.insert(0, ephemeral_msg)
+            if normal_parts:
+                hint_msg = Msg(
+                    name="system",
+                    role="user",
+                    content=[
+                        TextBlock(
+                            type="text",
+                            text="\n\n".join(normal_parts),
+                        ),
+                    ],
+                )
+                ctx.input_msgs.insert(0, hint_msg)
         except Exception:
             logger.debug(
                 "runtime: failed to inject context: %d items",
-                len(parts),
+                len(normal_parts) + len(ephemeral_parts),
             )
 
 

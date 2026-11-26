@@ -122,6 +122,8 @@ class Envelope:
         self._text_blocks: Dict[str, Dict[str, Any]] = {}
         self._reasoning_blocks: Dict[str, Dict[str, Any]] = {}
         self._tool_calls: Dict[str, Dict[str, Any]] = {}
+        self._hidden_tool_names: set[str] = set()
+        self._hidden_call_ids: set[str] = set()
         self._data_blocks: Dict[str, Dict[str, Any]] = {}
 
         self._seq_counter = 0
@@ -130,6 +132,23 @@ class Envelope:
         self._error_code: str = "error"
         self._finalized = False
         self._cancelled = False
+
+    def set_hidden_tools(self, tool_names: Any) -> None:
+        """Configure tool names whose call/result events stay hidden."""
+        self._hidden_tool_names = {
+            str(name) for name in (tool_names or ()) if name
+        }
+
+    def _is_hidden_tool_event(self, event: Any) -> bool:
+        call_id = getattr(event, "tool_call_id", None)
+        tool_name = getattr(event, "tool_call_name", None)
+        if call_id and call_id in self._hidden_call_ids:
+            return True
+        if tool_name and tool_name in self._hidden_tool_names:
+            if call_id:
+                self._hidden_call_ids.add(call_id)
+            return True
+        return False
 
     # ------------------------------------------------------------------
     # Sequence number helper
@@ -377,6 +396,9 @@ class Envelope:
 
         # === TOOL CALL ===
         elif evt_type == EventType.TOOL_CALL_START.value:
+            if self._is_hidden_tool_event(event):
+                return
+
             # P0-5: finalize current text message if needed
             if self._should_finalize_text_message():
                 async for obj in self._finalize_text_message():
@@ -462,6 +484,8 @@ class Envelope:
 
         # === TOOL RESULT ===
         elif evt_type == EventType.TOOL_RESULT_START.value:
+            if self._is_hidden_tool_event(event):
+                return
             call_id = event.tool_call_id
             state = self._tool_calls.get(call_id)
             if state is None:

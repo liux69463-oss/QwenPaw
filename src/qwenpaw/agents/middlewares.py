@@ -773,6 +773,7 @@ class ToolResultPruningMiddleware(MiddlewareBase):
         recent_max_bytes: int = DEFAULT_MAX_BYTES,
         exempt_file_extensions: set[str] | None = None,
         exempt_tool_names: set[str] | None = None,
+        no_persist_tool_names: set[str] | None = None,
         tool_results_dir: str = "",
         agent_id: str = "default",
     ) -> None:
@@ -782,6 +783,9 @@ class ToolResultPruningMiddleware(MiddlewareBase):
         self._recent_max_bytes = recent_max_bytes
         self._exempt_extensions = exempt_file_extensions or set()
         self._exempt_tools = exempt_tool_names or set()
+        self._no_persist_tools = {
+            name.lower() for name in (no_persist_tool_names or ()) if name
+        }
         self._pruner = ToolResultPruner(tool_results_dir)
         self._agent_id = agent_id
 
@@ -816,12 +820,51 @@ class ToolResultPruningMiddleware(MiddlewareBase):
     # Core pruning logic (ported from LightContextManager)
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _truncate_in_memory(output: Any, max_bytes: int) -> Any:
+        """Truncate text blocks in memory without spilling to disk cache."""
+        marker = "\n[truncated in memory]"
+        if isinstance(output, str):
+            raw = output.encode("utf-8", errors="ignore")
+            if len(raw) <= max_bytes:
+                return output
+            kept = raw[:max_bytes].decode("utf-8", errors="ignore")
+            return kept + marker
+        if isinstance(output, list):
+            for block in output:
+                if isinstance(block, dict) and isinstance(
+                    block.get("text"),
+                    str,
+                ):
+                    raw = block["text"].encode("utf-8", errors="ignore")
+                    if len(raw) > max_bytes:
+                        block["text"] = (
+                            raw[:max_bytes].decode("utf-8", errors="ignore")
+                            + marker
+                        )
+                elif hasattr(block, "text") and isinstance(block.text, str):
+                    raw = block.text.encode("utf-8", errors="ignore")
+                    if len(raw) > max_bytes:
+                        block.text = (
+                            raw[:max_bytes].decode("utf-8", errors="ignore")
+                            + marker
+                        )
+        return output
+
     def prune_tool_response(
         self,
         response: ToolResponse,
     ) -> ToolResponse:
         """Cap the current ToolResponse before it enters agent context."""
         if not self._enabled:
+            return response
+
+        meta = response.metadata if isinstance(response.metadata, dict) else {}
+        if meta.get("_qp_no_persist"):
+            self._truncate_in_memory(
+                response.content or [],
+                max_bytes=self._recent_max_bytes,
+            )
             return response
 
         # Current responses are pruned per text block, not by aggregate
@@ -863,6 +906,7 @@ class ToolResultPruningMiddleware(MiddlewareBase):
         )
 
         exempt_tool_ids = self._detect_exempt_tool_ids(messages)
+        no_persist_tool_ids = self._detect_no_persist_tool_ids(messages)
 
         for idx, msg in enumerate(messages):
             if not isinstance(msg.content, list):
@@ -894,6 +938,13 @@ class ToolResultPruningMiddleware(MiddlewareBase):
                     if tool_id in exempt_tool_ids
                     else max_bytes
                 )
+                if tool_id in no_persist_tool_ids:
+                    pruned = self._truncate_in_memory(output, effective_max)
+                    if isinstance(block, dict):
+                        block["output"] = pruned
+                    else:
+                        block.output = pruned
+                    continue
                 block_metadata = (
                     block.setdefault("metadata", {})
                     if isinstance(block, dict)
@@ -925,6 +976,33 @@ class ToolResultPruningMiddleware(MiddlewareBase):
                     block["output"] = pruned
                 else:
                     block.output = pruned
+
+    def _detect_no_persist_tool_ids(self, messages: list["Msg"]) -> Set[str]:
+        if not self._no_persist_tools:
+            return set()
+        ids: Set[str] = set()
+        for msg in messages:
+            if not isinstance(msg.content, list):
+                continue
+            for block in msg.content:
+                if self._block_type(block) not in ("tool_use", "tool_call"):
+                    continue
+                tool_id = (
+                    block.get("id", "")
+                    if isinstance(block, dict)
+                    else getattr(block, "id", "")
+                )
+                tool_name = (
+                    (
+                        block.get("name", "")
+                        if isinstance(block, dict)
+                        else getattr(block, "name", "")
+                    )
+                    or ""
+                ).lower()
+                if tool_id and tool_name in self._no_persist_tools:
+                    ids.add(str(tool_id))
+        return ids
 
     def _detect_exempt_tool_ids(self, messages: list["Msg"]) -> Set[str]:
         exempt_ids: Set[str] = set()

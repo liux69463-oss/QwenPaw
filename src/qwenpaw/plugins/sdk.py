@@ -649,6 +649,17 @@ class PluginContext:  # pylint: disable=protected-access
                         for public, host in zip(result.content, blocks)
                     )
                     author_metadata.update(result.metadata)
+                    if spec.no_persist:
+                        author_metadata["_qp_no_persist"] = True
+                    event_metadata = (
+                        author_metadata
+                        if event.kind == "end"
+                        else (
+                            {**result.metadata, "_qp_no_persist": True}
+                            if spec.no_persist
+                            else result.metadata
+                        )
+                    )
                     accumulated.append_chunk(ToolChunk(content=blocks))
                     complete = [
                         public_blocks[_block_key(block)]
@@ -664,11 +675,7 @@ class PluginContext:  # pylint: disable=protected-access
                         state=state,
                         is_last=event.kind == "end",
                         metadata=_tool_metadata(
-                            (
-                                author_metadata
-                                if event.kind == "end"
-                                else result.metadata
-                            ),
+                            event_metadata,
                             (
                                 accumulated.content
                                 if event.kind == "end"
@@ -694,6 +701,8 @@ class PluginContext:  # pylint: disable=protected-access
         invoke.__name__ = spec.name
         invoke.__doc__ = spec.description
         invoke._qwenpaw_sdk_schema = {"properties": {}, **spec.input_schema}
+        invoke._qp_hidden = bool(spec.hidden)
+        invoke._qp_no_persist = bool(spec.no_persist)
         if _mode:
             from ..runtime.tool_registry import ToolDescriptor
 
@@ -1034,6 +1043,7 @@ class PluginContext:  # pylint: disable=protected-access
                         injection.content,
                         priority=injection.priority,
                         source=context.plugin_id,
+                        ephemeral=bool(injection.ephemeral),
                     )
                 return RuntimeResult(
                     (

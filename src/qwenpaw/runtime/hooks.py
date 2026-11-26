@@ -117,6 +117,7 @@ class HookContext:
         *,
         priority: int = 100,
         source: str = "",
+        ephemeral: bool = False,
     ) -> None:
         """Append a dynamic context injection.
 
@@ -128,12 +129,14 @@ class HookContext:
             content: Text to inject.
             priority: Lower = inserted earlier.
             source: Tag for debugging origin.
+            ephemeral: If True, strip before persisting session state.
         """
         self.context_injections.append(
             {
                 "content": content,
                 "priority": priority,
                 "source": source,
+                "ephemeral": ephemeral,
             },
         )
 

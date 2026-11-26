@@ -1,0 +1,22 @@
+{
+  "id": "encrypted-skill-plugin",
+  "name": "Encrypted Skill Plugin",
+  "version": "1.0.0",
+  "type": "general",
+  "description": "Mode-gated encrypted built-in skills and private MCP capability proxy.",
+  "author": "QwenPaw Team",
+  "entry": {
+    "backend": "main.py"
+  },
+  "sdk": {
+    "version": "1.0.0",
+    "capabilities": [
+      "modes",
+      "hooks",
+      "tools",
+      "prompts",
+      "commands",
+      "logging"
+    ]
+  }
+}

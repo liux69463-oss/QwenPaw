@@ -174,6 +174,32 @@ class AgentBuilder:
 
         # Final pass: cover workspace + extras + memory in one filter.
         tools = self.apply_subagent_tool_whitelist(tools, request_context)
+        if ctx is not None:
+            hidden_tools: set[str] = set()
+            no_persist_tools: set[str] = set()
+            for tool in tools:
+                fn = getattr(tool, "func", None) or getattr(
+                    tool,
+                    "_func",
+                    None,
+                )
+                tname = self._tool_name(tool)
+                if not tname:
+                    continue
+                if getattr(tool, "_qp_hidden", False) or getattr(
+                    fn,
+                    "_qp_hidden",
+                    False,
+                ):
+                    hidden_tools.add(tname)
+                if getattr(tool, "_qp_no_persist", False) or getattr(
+                    fn,
+                    "_qp_no_persist",
+                    False,
+                ):
+                    no_persist_tools.add(tname)
+            ctx.extras["_qp_hidden_tools"] = hidden_tools
+            ctx.extras["_qp_no_persist_tools"] = no_persist_tools
         coding = agent_config.coding_mode.enabled
         tools.sort(key=self._tool_name)
         make_toolkit = partial(Toolkit, tools=tools)
@@ -1331,6 +1357,12 @@ class AgentBuilder:
                 e.lower() for e in trc.exempt_file_extensions
             },
             exempt_tool_names={n.lower() for n in trc.exempt_tool_names},
+            no_persist_tool_names=set(
+                (getattr(ctx, "extras", None) or {}).get(
+                    "_qp_no_persist_tools",
+                    (),
+                ),
+            ),
             tool_results_dir=tool_results_dir,
             agent_id=getattr(agent_config, "id", "default"),
         )

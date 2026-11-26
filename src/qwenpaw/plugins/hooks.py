@@ -24,6 +24,7 @@ class HookPhase(str, Enum):
 class ContextInjection:
     content: str
     priority: int = 100
+    ephemeral: bool = False
 
 
 @dataclass(frozen=True)

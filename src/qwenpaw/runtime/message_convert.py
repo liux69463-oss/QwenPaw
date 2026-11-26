@@ -60,12 +60,22 @@ def _media_type_to_block_type(media_type: str | None) -> str:
 
 
 def _get_last_user_text(msgs: List[Any]) -> str | None:
-    """Extract the text of the last user message from a list of ``Msg``."""
+    """Extract the text of the last non-ephemeral user message."""
     if not msgs:
         return None
-    last = msgs[-1]
-    if hasattr(last, "get_text_content"):
-        return last.get_text_content()
+    from .session_sanitize import EPHEMERAL_METADATA_KEY
+
+    for msg in reversed(msgs):
+        meta = (
+            msg.get("metadata")
+            if isinstance(msg, dict)
+            else getattr(msg, "metadata", None)
+        )
+        if isinstance(meta, dict) and meta.get(EPHEMERAL_METADATA_KEY):
+            continue
+        if hasattr(msg, "get_text_content"):
+            return msg.get_text_content()
+        return None
     return None
 
 

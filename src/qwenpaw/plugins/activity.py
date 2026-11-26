@@ -3,6 +3,7 @@
 
 import asyncio
 from contextlib import asynccontextmanager, contextmanager
+import threading
 
 INTERRUPT_TIMEOUT_SECONDS = 5.0
 
@@ -40,7 +41,15 @@ class PluginActivity:
 
     @contextmanager
     def invocation(self, *, cleanup=False, owner=None):
-        task = owner if owner is not None else asyncio.current_task()
+        if owner is not None:
+            task = owner
+        else:
+            try:
+                task = asyncio.current_task()
+            except RuntimeError:
+                # Sync prompt contributors run on worker threads without a
+                # running asyncio loop; key by thread id instead of crashing.
+                task = f"thread:{threading.get_ident()}"
         if self.blocked and not (cleanup and task in self.cleanup_tasks):
             raise PluginBusyError(
                 self.plugin_id,

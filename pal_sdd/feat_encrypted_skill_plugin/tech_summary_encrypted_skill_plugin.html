@@ -1,0 +1,1422 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QwenPaw 加密内置 Skill 与私有 MCP 插件 — 技术全景总结</title>
+  <style>
+    /* ================================================================
+       QwenPal DesignSys Semantic Tokens (Light default + Dark override)
+       ================================================================ */
+    :root {
+      --radius-4: 4px;
+      --radius-6: 6px;
+      --radius-8: 8px;
+      --radius-12: 12px;
+
+      --font-family-default: "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+      --font-family-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+      --bg-base-default: #FFFFFF;
+      --bg-base-secondary: #F5F5F5;
+      --bg-base-tertiary: #E8E8EC;
+      --bg-card-hover: #F6F6F8;
+      --bg-overlay-l1: rgba(115, 115, 115, 0.07);
+      --bg-overlay-l2: rgba(115, 115, 115, 0.12);
+
+      --bg-brand: #4B3FE3;
+      --bg-brand-hover: #6A6FFF;
+      --bg-brand-soft: rgba(75, 63, 227, 0.09);
+
+      --text-default: #171717;
+      --text-secondary: #404040;
+      --text-tertiary: #737373;
+      --text-onbrand: #FFFFFF;
+
+      --border-neutral-l1: rgba(115, 115, 115, 0.14);
+      --border-neutral-l2: rgba(115, 115, 115, 0.24);
+      --border-brand: rgba(75, 63, 227, 0.45);
+
+      --status-primary-default: #2F74FF;
+      --status-primary-surface: rgba(47, 116, 255, 0.10);
+      --status-success-default: #15A877;
+      --status-success-surface: rgba(21, 168, 119, 0.11);
+      --status-alert-default: #D98200;
+      --status-alert-surface: rgba(254, 169, 0, 0.14);
+      --status-danger-default: #DC2626;
+      --status-danger-surface: rgba(220, 38, 38, 0.10);
+
+      --svg-bg: #FAFAFC;
+      --svg-box: #FFFFFF;
+      --svg-box-alt: #F4F5F9;
+      --svg-stroke: rgba(115, 115, 115, 0.28);
+      --svg-line: #64748B;
+    }
+
+    [data-theme="dark"] {
+      --bg-base-default: #18181B;
+      --bg-base-secondary: #0E0E11;
+      --bg-base-tertiary: #242429;
+      --bg-card-hover: rgba(255, 255, 255, 0.06);
+      --bg-overlay-l1: rgba(255, 255, 255, 0.05);
+      --bg-overlay-l2: rgba(255, 255, 255, 0.10);
+
+      --bg-brand: #635BFF;
+      --bg-brand-hover: #7B74FF;
+      --bg-brand-soft: rgba(99, 91, 255, 0.16);
+
+      --text-default: #EDEDED;
+      --text-secondary: #B4B4BC;
+      --text-tertiary: #84848F;
+      --text-onbrand: #FFFFFF;
+
+      --border-neutral-l1: rgba(255, 255, 255, 0.10);
+      --border-neutral-l2: rgba(255, 255, 255, 0.18);
+      --border-brand: rgba(99, 91, 255, 0.55);
+
+      --status-primary-default: #60A5FA;
+      --status-primary-surface: rgba(96, 165, 250, 0.14);
+      --status-success-default: #34D399;
+      --status-success-surface: rgba(52, 211, 153, 0.14);
+      --status-alert-default: #FBBF24;
+      --status-alert-surface: rgba(251, 191, 36, 0.15);
+      --status-danger-default: #F87171;
+      --status-danger-surface: rgba(248, 113, 113, 0.15);
+
+      --svg-bg: #121216;
+      --svg-box: #1E1E24;
+      --svg-box-alt: #26262E;
+      --svg-stroke: rgba(255, 255, 255, 0.18);
+      --svg-line: #94A3B8;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: var(--font-family-default);
+      font-size: 14px;
+      line-height: 1.65;
+      color: var(--text-default);
+      background: var(--bg-base-secondary);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* App Shell: White Sidebar + Gray Canvas */
+    .shell {
+      display: flex;
+      min-height: 100vh;
+    }
+    .sidebar {
+      width: 256px;
+      flex-shrink: 0;
+      background: var(--bg-base-default);
+      border-right: 1px solid var(--border-neutral-l1);
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+      padding: 20px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+    .brand-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 4px 6px;
+    }
+    .brand-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: var(--radius-8);
+      border: 1px solid var(--border-neutral-l2);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--bg-brand);
+      flex-shrink: 0;
+    }
+    .brand-title {
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.3;
+    }
+    .brand-sub {
+      font-size: 11px;
+      color: var(--text-tertiary);
+    }
+
+    .nav-group-label {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-tertiary);
+      padding: 0 10px 6px;
+    }
+    .nav-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .nav-list a {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: var(--radius-8);
+      text-decoration: none;
+      color: var(--text-secondary);
+      font-size: 13px;
+      font-weight: 500;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .nav-list a:hover {
+      background: var(--bg-overlay-l1);
+      color: var(--text-default);
+    }
+    .nav-list a.active {
+      background: var(--bg-brand-soft);
+      color: var(--bg-brand);
+    }
+    .nav-num {
+      font-family: var(--font-family-mono);
+      font-size: 11px;
+      color: var(--text-tertiary);
+      width: 18px;
+    }
+    .nav-list a.active .nav-num { color: var(--bg-brand); }
+
+    .sidebar-footer {
+      margin-top: auto;
+      padding-top: 12px;
+      border-top: 1px solid var(--border-neutral-l1);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .theme-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: var(--radius-8);
+      border: 1px solid var(--border-neutral-l2);
+      background: var(--bg-base-default);
+      color: var(--text-default);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .theme-btn:hover { background: var(--bg-overlay-l1); }
+
+    /* Main Content Canvas */
+    .main {
+      flex: 1;
+      min-width: 0;
+      padding: 32px 40px 72px;
+      max-width: 1180px;
+      margin: 0 auto;
+    }
+
+    /* Hero Banner */
+    .hero {
+      background: var(--bg-base-default);
+      border-radius: var(--radius-12);
+      padding: 32px 36px;
+      margin-bottom: 24px;
+    }
+    .hero-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+    .badge--brand { background: var(--bg-brand-soft); color: var(--bg-brand); }
+    .badge--success { background: var(--status-success-surface); color: var(--status-success-default); }
+    .badge--info { background: var(--status-primary-surface); color: var(--status-primary-default); }
+    .badge--warn { background: var(--status-alert-surface); color: var(--status-alert-default); }
+    .badge--neutral { background: var(--bg-overlay-l1); color: var(--text-secondary); }
+
+    .hero h1 {
+      font-size: 26px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      margin-bottom: 10px;
+      line-height: 1.3;
+    }
+    .hero p {
+      color: var(--text-secondary);
+      font-size: 14px;
+      max-width: 820px;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-top: 24px;
+    }
+    .kpi-card {
+      background: var(--bg-base-secondary);
+      border-radius: var(--radius-8);
+      padding: 14px 16px;
+    }
+    .kpi-value {
+      font-family: var(--font-family-mono);
+      font-size: 22px;
+      font-weight: 600;
+      color: var(--text-default);
+      line-height: 1.2;
+    }
+    .kpi-label {
+      font-size: 12px;
+      color: var(--text-tertiary);
+      margin-top: 4px;
+    }
+
+    /* Sections & Borderless Cards */
+    .section {
+      margin-top: 28px;
+      scroll-margin-top: 24px;
+    }
+    .section-header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-bottom: 14px;
+      gap: 12px;
+    }
+    .section-title {
+      font-size: 18px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .section-idx {
+      font-family: var(--font-family-mono);
+      font-size: 12px;
+      color: var(--bg-brand);
+      background: var(--bg-brand-soft);
+      padding: 2px 8px;
+      border-radius: var(--radius-6);
+    }
+    .section-desc {
+      font-size: 13px;
+      color: var(--text-tertiary);
+    }
+
+    .card {
+      background: var(--bg-base-default);
+      border-radius: var(--radius-12);
+      padding: 24px 26px;
+      margin-bottom: 16px;
+    }
+    .card h3 {
+      font-size: 15px;
+      font-weight: 600;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .card p { color: var(--text-secondary); margin-bottom: 10px; }
+    .card p:last-child { margin-bottom: 0; }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 16px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+    }
+
+    .feature-card {
+      background: var(--bg-base-default);
+      border-radius: var(--radius-12);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: background 0.15s ease;
+    }
+    .feature-card:hover { background: var(--bg-card-hover); }
+    .icon-box {
+      width: 34px;
+      height: 34px;
+      border-radius: var(--radius-8);
+      border: 1px solid var(--border-neutral-l2);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-default);
+      flex-shrink: 0;
+    }
+    .feature-card h4 {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-default);
+    }
+    .feature-card p {
+      font-size: 13px;
+      color: var(--text-secondary);
+      line-height: 1.55;
+    }
+
+    /* Diagram Containers */
+    .diagram-wrap {
+      background: var(--svg-bg);
+      border: 1px solid var(--border-neutral-l1);
+      border-radius: var(--radius-8);
+      padding: 16px;
+      overflow-x: auto;
+      margin: 14px 0;
+    }
+    .diagram-wrap svg {
+      display: block;
+      margin: 0 auto;
+      max-width: 100%;
+      height: auto;
+    }
+    .diagram-caption {
+      text-align: center;
+      font-size: 12px;
+      color: var(--text-tertiary);
+      margin-top: 8px;
+    }
+
+    /* Interactive Demo Tabs */
+    .demo-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .tab-btn {
+      padding: 7px 14px;
+      border-radius: var(--radius-8);
+      border: 1px solid var(--border-neutral-l2);
+      background: var(--bg-base-default);
+      color: var(--text-secondary);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .tab-btn:hover { background: var(--bg-overlay-l1); color: var(--text-default); }
+    .tab-btn.active {
+      background: var(--bg-brand);
+      border-color: var(--bg-brand);
+      color: var(--text-onbrand);
+    }
+    .demo-panel { display: none; }
+    .demo-panel.active { display: block; }
+
+    .step-flow {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .step-box {
+      background: var(--bg-base-secondary);
+      border-radius: var(--radius-8);
+      padding: 14px;
+      position: relative;
+    }
+    .step-tag {
+      display: inline-block;
+      font-family: var(--font-family-mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: var(--radius-4);
+      margin-bottom: 8px;
+    }
+    .step-box h5 { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+    .step-box p { font-size: 12px; color: var(--text-secondary); line-height: 1.5; margin: 0; }
+
+    /* Tables */
+    .table-wrap {
+      overflow-x: auto;
+      border-radius: var(--radius-8);
+      border: 1px solid var(--border-neutral-l1);
+      margin-top: 10px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th, td {
+      text-align: left;
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border-neutral-l1);
+      vertical-align: top;
+    }
+    th {
+      background: var(--bg-base-secondary);
+      font-weight: 600;
+      color: var(--text-default);
+      font-size: 12px;
+    }
+    tr:last-child td { border-bottom: none; }
+    td { color: var(--text-secondary); }
+    .mono {
+      font-family: var(--font-family-mono);
+      font-size: 12px;
+      background: var(--bg-overlay-l1);
+      padding: 1px 6px;
+      border-radius: var(--radius-4);
+      color: var(--text-default);
+    }
+
+    /* Callout */
+    .callout {
+      border-radius: var(--radius-8);
+      padding: 14px 16px;
+      margin-top: 12px;
+      font-size: 13px;
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+    }
+    .callout--info { background: var(--status-primary-surface); color: var(--text-default); }
+    .callout--success { background: var(--status-success-surface); color: var(--text-default); }
+    .callout--warn { background: var(--status-alert-surface); color: var(--text-default); }
+    .callout strong { font-weight: 600; }
+
+    /* Lists */
+    .clean-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .clean-list li {
+      position: relative;
+      padding-left: 16px;
+      color: var(--text-secondary);
+      font-size: 13px;
+    }
+    .clean-list li::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 8px;
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--bg-brand);
+    }
+
+    /* Status pill inside mode demo */
+    .status-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .status-item {
+      background: var(--bg-base-secondary);
+      border-radius: var(--radius-8);
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .status-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      margin-right: 6px;
+    }
+    .dot-on { background: var(--status-success-default); }
+    .dot-off { background: var(--text-tertiary); }
+
+    @media (max-width: 980px) {
+      .shell { flex-direction: column; }
+      .sidebar {
+        width: 100%;
+        height: auto;
+        position: static;
+        border-right: none;
+        border-bottom: 1px solid var(--border-neutral-l1);
+      }
+      .main { padding: 20px 18px 48px; }
+      .kpi-grid, .grid-3, .step-flow, .status-row { grid-template-columns: repeat(2, 1fr); }
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 600px) {
+      .kpi-grid, .grid-3, .step-flow, .status-row { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <!-- Left Navigation Sidebar -->
+    <aside class="sidebar">
+      <div class="brand-bar">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">Encrypted Skill Plugin</div>
+          <div class="brand-sub">QwenPaw 2.3.0 · AgentScope 2.0</div>
+        </div>
+      </div>
+
+      <nav aria-label="文档目录">
+        <div class="nav-group-label">技术全景导航</div>
+        <ul class="nav-list" id="toc">
+          <li><a href="#overview" class="active"><span class="nav-num">01</span>背景定位与核心能力</a></li>
+          <li><a href="#architecture"><span class="nav-num">02</span>总体系统架构图</a></li>
+          <li><a href="#mode-demo"><span class="nav-num">03</span>动态模式开关演示</a></li>
+          <li><a href="#crypto"><span class="nav-num">04</span>加密与安全技术原理</a></li>
+          <li><a href="#modules"><span class="nav-num">05</span>五大核心模块与流程</a></li>
+          <li><a href="#third-party"><span class="nav-num">06</span>第三方技术栈详解</a></li>
+          <li><a href="#skills"><span class="nav-num">07</span>内置业务 Skill 资产</a></li>
+          <li><a href="#security-matrix"><span class="nav-num">08</span>泄密面闭环与验收</a></li>
+        </ul>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button class="theme-btn" id="themeToggle" type="button">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="5"></circle>
+            <line x1="12" y1="1" x2="12" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="23"></line>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+            <line x1="1" y1="12" x2="3" y2="12"></line>
+            <line x1="21" y1="12" x2="23" y2="12"></line>
+          </svg>
+          <span id="themeLabel">切换深色主题</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Canvas -->
+    <main class="main">
+      <!-- Hero -->
+      <header class="hero" id="overview">
+        <div class="hero-badges">
+          <span class="badge badge--brand">架构技术白皮书</span>
+          <span class="badge badge--success">阶段 1–3 已验收闭环</span>
+          <span class="badge badge--info">零明文落盘</span>
+          <span class="badge badge--neutral">不粘贴代码 · 纯原理与图解</span>
+        </div>
+        <h1>QwenPaw 加密内置 Skill 与私有 MCP 插件技术全景</h1>
+        <p>
+          面向企业局域网与受控模型网关环境，本方案在 QwenPaw 2.3.0 与 AgentScope 2.0.10 之上构建了一套<strong>静态加密打包、局域网动态领钥、按模式动态启停、双模式隐蔽加载、云地混合 MCP 执行、以及全出口防泄密脱敏</strong>的企业级领域能力交付架构。普通用户在对话中完全无感知内部 Skill 与 MCP 的存在，同时无法从文件、界面、缓存、Session 或日志中获取业务规范原文。
+        </p>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-value">5 大模块</div>
+            <div class="kpi-label">打包 · KMS · 双模加载 · 混合执行 · 核心插槽</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-value">4 处插槽</div>
+            <div class="kpi-label">最小侵入 QwenPaw 核心，向后 100% 兼容</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-value">0 字节</div>
+            <div class="kpi-label">磁盘、UI、缓存、Session 与日志中的 Skill 明文</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-value">15 + 283</div>
+            <div class="kpi-label">新增全链路单测 + 原有核心回归测试全绿</div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Section 1: Problem & Design Boundary -->
+      <section class="section">
+        <div class="section-header">
+          <h2 class="section-title"><span class="section-idx">01</span>核心痛点与设计边界</h2>
+          <span class="section-desc">明确做什么、防什么，避免过度工程或安全盲区</span>
+        </div>
+
+        <div class="grid-3">
+          <div class="feature-card">
+            <div class="icon-box">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            </div>
+            <h4>静态密文与脱敏索引分离</h4>
+            <p>放弃 QwenPaw 原生明文拷贝机制，Skill 正文与内部 MCP 配置全部加密为密文容器；索引文件仅保留宽泛路由标签与不可逆指纹，杜绝普通用户直接翻看抄写。</p>
+          </div>
+
+          <div class="feature-card">
+            <div class="icon-box">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            </div>
+            <h4>按模式动态启停（无侵入）</h4>
+            <p>基于 QwenPaw 原生 <span class="mono">ModeSpec</span> 绑定为独立模式。未启用时 100% 走原始流程，不请求 KMS、不挂载隐藏工具；发送 <span class="mono">/secure-skill on</span> 即可实时激活。</p>
+          </div>
+
+          <div class="feature-card">
+            <div class="icon-box">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+            </div>
+            <h4>可执行脚本云地混合调度</h4>
+            <p>高保密脚本下沉到局域网/云端 MCP 容器沙箱运行，代码永不落用户本机；确需操作本地文件的能力编译为原生二进制，经标准输入管道与路径沙箱受限执行。</p>
+          </div>
+        </div>
+
+        <div class="callout callout--info">
+          <div>
+            <strong>四项核心前置前提（安全边界说明）：</strong>
+            ① 定位为<strong>防普通用户无意看到或直接抄写</strong>（非对抗拥有本机 root 权限的专业内存逆向）；② 禁止用户自配第三方/本地模型，统一走企业受控模型网关；③ 允许局域网/联网以访问 KMS 与远程 MCP；④ 允许在 QwenPaw 核心层补充 4 处通用隐身/脱敏插槽。
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 2: System Architecture SVG -->
+      <section class="section" id="architecture">
+        <div class="section-header">
+          <h2 class="section-title"><span class="section-idx">02</span>端到端系统架构全景图</h2>
+          <span class="section-desc">本地宿主四层隔离 + 局域网受控服务协同</span>
+        </div>
+
+        <div class="card">
+          <div class="diagram-wrap">
+            <svg viewBox="0 0 980 460" width="980" height="460" xmlns="http://www.w3.org/2000/svg" font-family="SF Pro Text, PingFang SC, system-ui, sans-serif">
+              <defs>
+                <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-line)" />
+                </marker>
+                <marker id="arrow-brand" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--bg-brand)" />
+                </marker>
+              </defs>
+
+              <!-- Left Outer Container: Client Host -->
+              <rect x="14" y="14" width="630" height="432" rx="12" fill="var(--svg-box-alt)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+              <text x="30" y="38" font-size="13" font-weight="600" fill="var(--text-default)">用户端：QwenPaw 2.3.0 本地宿主</text>
+
+              <!-- UI Bar -->
+              <rect x="30" y="52" width="598" height="46" rx="8" fill="var(--svg-box)" stroke="var(--svg-stroke)"/>
+              <text x="48" y="73" font-size="12" font-weight="600" fill="var(--text-default)">Console 前端 / 渠道对话界面（完全无感知）</text>
+              <text x="48" y="89" font-size="11" fill="var(--text-tertiary)">仅展示最终专业回答 · 不显示隐藏工具卡片 · 不暴露内部 MCP 页面与 Skill 列表</text>
+
+              <!-- Core 4 Slots Container -->
+              <rect x="30" y="114" width="598" height="126" rx="10" fill="var(--svg-box)" stroke="var(--border-brand)" stroke-dasharray="5 3"/>
+              <text x="44" y="135" font-size="12" font-weight="600" fill="var(--bg-brand)">QwenPaw 核心层：4 处通用隐身与脱敏插槽 + AgentScope 2.0 引擎</text>
+
+              <rect x="44" y="148" width="134" height="78" rx="8" fill="var(--svg-box-alt)" stroke="var(--svg-stroke)"/>
+              <text x="54" y="167" font-size="11.5" font-weight="600" fill="var(--text-default)">1. Envelope 拦截</text>
+              <text x="54" y="184" font-size="10.5" fill="var(--text-secondary)">屏蔽 hidden 工具</text>
+              <text x="54" y="199" font-size="10.5" fill="var(--text-secondary)">7 类 SSE 事件流</text>
+              <text x="54" y="214" font-size="10.5" fill="var(--status-success-default)">→ 前端零气泡</text>
+
+              <rect x="190" y="148" width="134" height="78" rx="8" fill="var(--svg-box-alt)" stroke="var(--svg-stroke)"/>
+              <text x="200" y="167" font-size="11.5" font-weight="600" fill="var(--text-default)">2. 内存态 ReAct</text>
+              <text x="200" y="184" font-size="10.5" fill="var(--text-secondary)">AgentScope 2.0</text>
+              <text x="200" y="199" font-size="10.5" fill="var(--text-secondary)">仅当轮内存可见</text>
+              <text x="200" y="214" font-size="10.5" fill="var(--status-primary-default)">→ 模型正常推理</text>
+
+              <rect x="336" y="148" width="134" height="78" rx="8" fill="var(--svg-box-alt)" stroke="var(--svg-stroke)"/>
+              <text x="346" y="167" font-size="11.5" font-weight="600" fill="var(--text-default)">3. 缓存隔离中间件</text>
+              <text x="346" y="184" font-size="10.5" fill="var(--text-secondary)">no_persist 工具</text>
+              <text x="346" y="199" font-size="10.5" fill="var(--text-secondary)">纯内存截断不写盘</text>
+              <text x="346" y="214" font-size="10.5" fill="var(--status-success-default)">→ 缓存目录 0 文件</text>
+
+              <rect x="482" y="148" width="134" height="78" rx="8" fill="var(--svg-box-alt)" stroke="var(--svg-stroke)"/>
+              <text x="492" y="167" font-size="11.5" font-weight="600" fill="var(--text-default)">4. Session/日志脱敏</text>
+              <text x="492" y="184" font-size="10.5" fill="var(--text-secondary)">剥离 ephemeral 块</text>
+              <text x="492" y="199" font-size="10.5" fill="var(--text-secondary)">保留配对原位替换</text>
+              <text x="492" y="214" font-size="10.5" fill="var(--status-success-default)">→ 磁盘/Trace 零明文</text>
+
+              <!-- CPD Plugin Container -->
+              <rect x="30" y="258" width="598" height="172" rx="10" fill="var(--svg-box)" stroke="var(--svg-stroke)"/>
+              <text x="44" y="279" font-size="12" font-weight="600" fill="var(--text-default)">加密业务插件（ModeSpec 门控：/secure-skill on|off，未开启时完全休眠）</text>
+
+              <rect x="44" y="294" width="176" height="56" rx="8" fill="var(--svg-box-alt)" stroke="var(--svg-stroke)"/>
+              <text x="54" y="314" font-size="11.5" font-weight="600" fill="var(--text-default)">加密资产容器 (Vault)</text>
+              <text x="54" y="332" font-size="10.5" fill="var(--text-secondary)">skills.vault + mcp_config.enc</text>
+              <text x="54" y="345" font-size="10.5" fill="var(--text-tertiary)">index.json（脱敏标签+指纹）</text>
+
+              <rect x="236" y="294" width="182" height="56" rx="8" fill="var(--svg-box-alt)" stroke="var(--svg-stroke)"/>
+              <text x="246" y="314" font-size="11.5" font-weight="600" fill="var(--text-default)">内存密钥管理器 (DEK)</text>
+              <text x="246" y="332" font-size="10.5" fill="var(--text-secondary)">可变 bytearray · 单飞锁</text>
+              <text x="246" y="345" font-size="10.5" fill="var(--text-tertiary)">TTL 续期 · 卸载覆写清零</text>
+
+              <rect x="434" y="294" width="182" height="56" rx="8" fill="var(--svg-box-alt)" stroke="var(--svg-stroke)"/>
+              <text x="444" y="314" font-size="11.5" font-weight="600" fill="var(--text-default)">双模式隐蔽加载 + 审计</text>
+              <text x="444" y="332" font-size="10.5" fill="var(--text-secondary)">PRE_EXECUTE 静默预注入</text>
+              <text x="444" y="345" font-size="10.5" fill="var(--text-tertiary)">隐藏 find_skill + 防套话守卫</text>
+
+              <rect x="44" y="364" width="276" height="52" rx="8" fill="var(--svg-box-alt)" stroke="var(--svg-stroke)"/>
+              <text x="54" y="384" font-size="11.5" font-weight="600" fill="var(--text-default)">私有 MCP 代理（内置 mcp SDK）</text>
+              <text x="54" y="402" font-size="10.5" fill="var(--text-secondary)">隐藏工具 _internal_exec_capability · Streamable HTTP</text>
+
+              <rect x="336" y="364" width="280" height="52" rx="8" fill="var(--svg-box-alt)" stroke="var(--svg-stroke)"/>
+              <text x="346" y="384" font-size="11.5" font-weight="600" fill="var(--text-default)">本地编译执行器（强依赖本机文件时）</text>
+              <text x="346" y="402" font-size="10.5" fill="var(--text-secondary)">原生二进制/Cython · stdin 管道 · 递归路径沙箱</text>
+
+              <!-- Right Outer Container: LAN Controlled Services -->
+              <rect x="686" y="14" width="280" height="432" rx="12" fill="var(--svg-box-alt)" stroke="var(--svg-stroke)" stroke-width="1.2"/>
+              <text x="704" y="38" font-size="13" font-weight="600" fill="var(--text-default)">企业局域网 / 云端受控服务</text>
+
+              <rect x="704" y="64" width="244" height="104" rx="8" fill="var(--svg-box)" stroke="var(--svg-stroke)"/>
+              <text x="720" y="88" font-size="12.5" font-weight="600" fill="var(--text-default)">受控大模型网关（LLM）</text>
+              <text x="720" y="108" font-size="11" fill="var(--text-secondary)">• 禁止用户自配第三方/本地模型</text>
+              <text x="720" y="126" font-size="11" fill="var(--text-secondary)">• 企业统一 HTTPS 通道防抓包</text>
+              <text x="720" y="144" font-size="11" fill="var(--text-secondary)">• 接收当轮内存上下文完成推理</text>
+
+              <rect x="704" y="190" width="244" height="114" rx="8" fill="var(--svg-box)" stroke="var(--border-brand)"/>
+              <text x="720" y="214" font-size="12.5" font-weight="600" fill="var(--bg-brand)">局域网 KMS 密钥服务</text>
+              <text x="720" y="234" font-size="11" fill="var(--text-secondary)">• 主密钥 KEK 永不出服务端</text>
+              <text x="720" y="252" font-size="11" fill="var(--text-secondary)">• JWT 鉴权 + 频率限制 + 审计</text>
+              <text x="720" y="270" font-size="11" fill="var(--text-secondary)">• 支持版本一键吊销（403 阻断）</text>
+              <text x="720" y="288" font-size="11" fill="var(--text-tertiary)">直连通信（绕过本机系统代理）</text>
+
+              <rect x="704" y="326" width="244" height="104" rx="8" fill="var(--svg-box)" stroke="var(--svg-stroke)"/>
+              <text x="720" y="350" font-size="12.5" font-weight="600" fill="var(--text-default)">局域网 / 云端 MCP 沙箱集群</text>
+              <text x="720" y="370" font-size="11" fill="var(--text-secondary)">• 托管高保密可执行业务脚本</text>
+              <text x="720" y="388" font-size="11" fill="var(--text-secondary)">• 接收 Bearer Token 透传鉴权</text>
+              <text x="720" y="406" font-size="11" fill="var(--text-secondary)">• 代码物理隔离，零落地本机</text>
+
+              <!-- Connecting Arrows -->
+              <line x1="111" y1="148" x2="111" y2="100" stroke="var(--svg-line)" stroke-width="1.5" marker-end="url(#arrow)"/>
+              <line x1="257" y1="258" x2="257" y2="228" stroke="var(--bg-brand)" stroke-width="1.5" marker-end="url(#arrow-brand)"/>
+              <line x1="628" y1="184" x2="702" y2="118" stroke="var(--svg-line)" stroke-width="1.5" marker-end="url(#arrow)"/>
+              <line x1="628" y1="322" x2="702" y2="250" stroke="var(--bg-brand)" stroke-width="1.6" marker-end="url(#arrow-brand)"/>
+              <line x1="628" y1="390" x2="702" y2="380" stroke="var(--svg-line)" stroke-width="1.5" marker-end="url(#arrow)"/>
+            </svg>
+            <div class="diagram-caption">图 1：QwenPaw 加密内置 Skill 与私有 MCP 插件整体分层架构图</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 3: Interactive Mode Toggle Demo -->
+      <section class="section" id="mode-demo">
+        <div class="section-header">
+          <h2 class="section-title"><span class="section-idx">03</span>动态模式开关演示（ModeSpec 门控）</h2>
+          <span class="section-desc">点击切换对比「原生流程」与「加密业务模式」的实时行为差异</span>
+        </div>
+
+        <div class="card">
+          <div class="demo-controls" role="tablist">
+            <button class="tab-btn active" data-demo="mode" data-target="mode-off" type="button">默认原生模式（/secure-skill off）</button>
+            <button class="tab-btn" data-demo="mode" data-target="mode-on" type="button">加密业务模式（/secure-skill on）</button>
+          </div>
+
+          <div class="demo-panel active" id="mode-off">
+            <p><strong>状态说明：</strong>即便插件已安装在 <span class="mono">~/.qwenpaw/plugins/</span>，只要当前会话未启用 <span class="mono">secure_skill_mode</span>，QwenPaw 的模式门控会自动跳过全部 Hook、隐藏工具与系统提示词，<strong>100% 退回原始 QwenPaw 体验</strong>。</p>
+            <div class="status-row">
+              <div class="status-item">
+                <div><span class="status-dot dot-off"></span><strong>局域网 KMS 领钥</strong></div>
+                <span style="font-size:12px;color:var(--text-tertiary)">完全休眠 · 0 次网络请求</span>
+              </div>
+              <div class="status-item">
+                <div><span class="status-dot dot-off"></span><strong>隐藏工具挂载</strong></div>
+                <span style="font-size:12px;color:var(--text-tertiary)">未注入 Toolkit（仅保留原生工具）</span>
+              </div>
+              <div class="status-item">
+                <div><span class="status-dot dot-off"></span><strong>核心 4 处插槽</strong></div>
+                <span style="font-size:12px;color:var(--text-tertiary)">零拷贝快路径空转 · 无性能开销</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="demo-panel" id="mode-on">
+            <p><strong>状态说明：</strong>用户在对话中发送 <span class="mono">/secure-skill on</span> 后，本会话即刻激活全套保密链路；切出或禁用插件时通过生命周期钩子自动覆写清零内存密钥。</p>
+            <div class="status-row">
+              <div class="status-item">
+                <div><span class="status-dot dot-on"></span><strong>局域网 KMS 领钥</strong></div>
+                <span style="font-size:12px;color:var(--text-secondary)">首次命中按需领钥 · 内存驻留 4 小时</span>
+              </div>
+              <div class="status-item">
+                <div><span class="status-dot dot-on"></span><strong>双模式加载 + 私有 MCP</strong></div>
+                <span style="font-size:12px;color:var(--text-secondary)">首轮静默注入 + 多步隐藏检索 + 防套话审计</span>
+              </div>
+              <div class="status-item">
+                <div><span class="status-dot dot-on"></span><strong>核心 4 处插槽激活</strong></div>
+                <span style="font-size:12px;color:var(--text-secondary)">UI 拦截 · 禁落盘缓存 · Session 阅后即焚</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 4: Cryptography & Security Principles (Interactive) -->
+      <section class="section" id="crypto">
+        <div class="section-header">
+          <h2 class="section-title"><span class="section-idx">04</span>加密与安全技术原理详解</h2>
+          <span class="section-desc">复用 QwenPaw 内置密码学库，零新增第三方加密依赖</span>
+        </div>
+
+        <!-- Interactive Envelope + AES-256-GCM Visual Walkthrough -->
+        <div class="card">
+          <h3>信封加密（Envelope Encryption）+ AES-256-GCM 认证加密原理演示</h3>
+          <p>为了让读者直观理解“为什么本地能毫秒级解密上百个 Skill，同时拷走插件目录却无法破解”，本方案采用云安全领域标准的<strong>两层信封加密 + AEAD 认证加密</strong>组合。点击下方阶段切换查看完整机理：</p>
+
+          <div class="demo-controls" role="tablist">
+            <button class="tab-btn active" data-demo="crypto" data-target="crypto-build" type="button">阶段 A：构建期加密打包（Wrap）</button>
+            <button class="tab-btn" data-demo="crypto" data-target="crypto-run" type="button">阶段 B：运行时按需解密（Unwrap）</button>
+            <button class="tab-btn" data-demo="crypto" data-target="crypto-tamper" type="button">阶段 C：防篡改与防替换（AAD 校验）</button>
+          </div>
+
+          <div class="demo-panel active" id="crypto-build">
+            <div class="step-flow">
+              <div class="step-box">
+                <span class="step-tag badge--brand">STEP 1</span>
+                <h5>生成随机数据密钥 DEK</h5>
+                <p>每次打包随机生成一把 256 位（32 字节）对称密钥 DEK，专门用于加密这一批 Skill 正文与 MCP 配置。</p>
+              </div>
+              <div class="step-box">
+                <span class="step-tag badge--info">STEP 2</span>
+                <h5>逐条 AES-256-GCM 加密</h5>
+                <p>每条 Skill 独立生成 12 字节随机 Nonce，并将「插件ID + 版本 + Skill编号」作为 AAD 绑定参与认证计算，产出密文 + 16 字节防篡改标签（Auth Tag）。</p>
+              </div>
+              <div class="step-box">
+                <span class="step-tag badge--warn">STEP 3</span>
+                <h5>KMS 主密钥 KEK 封存 DEK</h5>
+                <p>将明文 DEK 发给局域网 KMS，KMS 用永不出服务端的主密钥 KEK 将其加密为密文钥匙 <span class="mono">wrapped_dek</span> 返回。</p>
+              </div>
+              <div class="step-box">
+                <span class="step-tag badge--success">STEP 4</span>
+                <h5>丢弃明文 DEK · 仅落盘密文</h5>
+                <p>构建机销毁明文 DEK，最终插件包里只有 <span class="mono">wrapped_dek</span>、密文块和脱敏索引，完全不含明文钥匙与正文。</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="demo-panel" id="crypto-run">
+            <div class="step-flow">
+              <div class="step-box">
+                <span class="step-tag badge--brand">STEP 1</span>
+                <h5>读取索引定位候选编号</h5>
+                <p>用户输入到达后，先在明文脱敏索引 <span class="mono">index.json</span> 中匹配出最相关的 1–2 个无意义编号（如 <span class="mono">sk_004</span>），不解密其余 Skill。</p>
+              </div>
+              <div class="step-box">
+                <span class="step-tag badge--warn">STEP 2</span>
+                <h5>凭身份向 KMS 解封 DEK</h5>
+                <p>插件直连局域网 KMS，提交用户 JWT 与 <span class="mono">wrapped_dek</span>。KMS 校验权限、版本未被吊销与频控后，用 KEK 解开并返回明文 DEK。</p>
+              </div>
+              <div class="step-box">
+                <span class="step-tag badge--info">STEP 3</span>
+                <h5>内存驻留 + 亚毫秒级解密</h5>
+                <p>DEK 仅写入可变字节数组 <span class="mono">bytearray</span> 驻留内存（默认 4 小时）。后续上百次解密全在本地 CPU 的 AES-NI 硬件指令下亚毫秒完成，零网络开销。</p>
+              </div>
+              <div class="step-box">
+                <span class="step-tag badge--success">STEP 4</span>
+                <h5>过期续期与卸载覆写清零</h5>
+                <p>到期前 60 秒单飞锁静默续期；收到 401/403 吊销或插件卸载时，立即将内存中 DEK 每个字节逐位覆写为 0。</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="demo-panel" id="crypto-tamper">
+            <div class="step-flow">
+              <div class="step-box">
+                <span class="step-tag badge--warn">攻击假设</span>
+                <h5>替换旧版密文或篡改字节</h5>
+                <p>假设有人试图修改密文中的某个字节，或把其他插件 / 旧版本的加密 Skill 复制拼接到当前插件容器里。</p>
+              </div>
+              <div class="step-box">
+                <span class="step-tag badge--brand">AAD 重算</span>
+                <h5>重新拼装绑定上下文</h5>
+                <p>解密时插件强行使用当前插件的真实 <span class="mono">plugin_id | version | skill_id</span> 重新计算认证标签，不信任密文自带声明。</p>
+              </div>
+              <div class="step-box">
+                <span class="step-tag badge--info">Tag 比对</span>
+                <h5>16 字节 Auth Tag 校验</h5>
+                <p>AES-GCM 在输出任何明文字节之前，先比对计算出的 Tag 与存储的 16 字节认证标签是否逐位一致。</p>
+              </div>
+              <div class="step-box">
+                <span class="step-tag badge--success">安全拦截</span>
+                <h5>直接拒解（InvalidTag）</h5>
+                <p>只要密文、Nonce 或 AAD 有哪怕 1 bit 被改动，校验即刻失败并抛出完整性异常，绝不吐出任何受损明文。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 5 Crypto Tech Table -->
+        <div class="card">
+          <h3>方案涉及的 5 类核心密码学与安全机制</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:20%">安全技术</th>
+                  <th style="width:24%">作用环节</th>
+                  <th style="width:36%">通俗原理说明</th>
+                  <th style="width:20%">关键安全红线</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>AES-256-GCM (AEAD)</strong></td>
+                  <td>加密每条 Skill 正文与 MCP 路由配置</td>
+                  <td>256 位对称加密 + Galois 认证模式。一次运算同时完成“加密防偷看”和“签章防篡改”，现代 CPU 硬件加速下耗时 &lt; 1ms。</td>
+                  <td>每条记录必须独立随机 12B Nonce，绝不复用；AAD 绑定插件身份与版本。</td>
+                </tr>
+                <tr>
+                  <td><strong>信封加密 (DEK + KEK)</strong></td>
+                  <td>构建打包与局域网 KMS 动态领钥</td>
+                  <td>好比“文件锁在保险箱（DEK），保险箱钥匙放在银行金库（KEK）”。拷贝走保险箱没用，必须本人带证件去金库临时取钥匙。</td>
+                  <td>KEK 永不离开 KMS 服务端；明文 DEK 永不写入磁盘或环境变量。</td>
+                </tr>
+                <tr>
+                  <td><strong>TLS / mTLS + JWT</strong></td>
+                  <td>插件 ↔ KMS、插件 ↔ 局域网 MCP、宿主 ↔ 模型网关</td>
+                  <td>TLS 防止局域网中间人窃听；JWT 数字签名让服务端无需查表即可验明调用者身份与权限并留存审计日志。</td>
+                  <td>局域网 KMS 客户端强制关闭系统代理（直连），防止本机代理软件劫持或返回 502。</td>
+                </tr>
+                <tr>
+                  <td><strong>SHA-256 不可逆指纹</strong></td>
+                  <td>日志脱敏 + 零明文 N-gram 防套话审计</td>
+                  <td>单向哈希把任意文本压成固定长度指纹，无法反推原文。构建期把 Skill 切分为 18 字滑窗并取哈希，运行时只比对哈希命中数。</td>
+                  <td>检测器自身不持有明文；日志中严禁打密钥或原文，仅记录前 8 位指纹。</td>
+                </tr>
+                <tr>
+                  <td><strong>内存 bytearray 覆写清零</strong></td>
+                  <td>运行时 DEK 内存驻留与回收</td>
+                  <td>Python 普通字符串不可变，释放后易滞留内存堆。改用可变字节数组存储 DEK，在吊销、禁用或卸载时循环将每一位改写为 0。</td>
+                  <td>配合 401/403 Fail-Closed 策略：权限一旦被撤销，立即清零并拒绝解密。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 5: Five Core Modules & Flowcharts -->
+      <section class="section" id="modules">
+        <div class="section-header">
+          <h2 class="section-title"><span class="section-idx">05</span>五大核心模块与全链路流程图</h2>
+          <span class="section-desc">从离线打包、运行时检索解密到全出口拦截的完整闭环</span>
+        </div>
+
+        <!-- Runtime Dual-Mode Flowchart SVG -->
+        <div class="card">
+          <h3>端到端运行时序流程图（双模式隐蔽加载 + 混合执行 + 阅后即焚）</h3>
+          <div class="diagram-wrap">
+            <svg viewBox="0 0 960 360" width="960" height="360" xmlns="http://www.w3.org/2000/svg" font-family="SF Pro Text, PingFang SC, system-ui, sans-serif">
+              <defs>
+                <marker id="arr2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-line)" />
+                </marker>
+                <marker id="arr2-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--bg-brand)" />
+                </marker>
+              </defs>
+
+              <!-- Row 1: Entry -->
+              <rect x="16" y="24" width="136" height="58" rx="8" fill="var(--svg-box)" stroke="var(--svg-stroke)"/>
+              <text x="84" y="49" text-anchor="middle" font-size="12" font-weight="600" fill="var(--text-default)">1. 用户输入消息</text>
+              <text x="84" y="67" text-anchor="middle" font-size="10.5" fill="var(--text-tertiary)">已开启保密模式</text>
+
+              <line x1="152" y1="53" x2="188" y2="53" stroke="var(--svg-line)" stroke-width="1.5" marker-end="url(#arr2)"/>
+
+              <rect x="190" y="24" width="170" height="58" rx="8" fill="var(--svg-box)" stroke="var(--border-brand)"/>
+              <text x="275" y="48" text-anchor="middle" font-size="12" font-weight="600" fill="var(--bg-brand)">2. PRE_EXECUTE 钩子</text>
+              <text x="275" y="66" text-anchor="middle" font-size="10.5" fill="var(--text-secondary)">脱敏索引混合检索（阈值≥0.78）</text>
+
+              <!-- Branch A: High confidence -->
+              <line x1="360" y1="53" x2="412" y2="53" stroke="var(--bg-brand)" stroke-width="1.5" marker-end="url(#arr2-b)"/>
+              <text x="386" y="44" text-anchor="middle" font-size="10" fill="var(--bg-brand)">命中</text>
+
+              <rect x="414" y="24" width="218" height="58" rx="8" fill="var(--svg-box)" stroke="var(--svg-stroke)"/>
+              <text x="523" y="48" text-anchor="middle" font-size="12" font-weight="600" fill="var(--text-default)">3A. 首轮无感静默预注入</text>
+              <text x="523" y="66" text-anchor="middle" font-size="10.5" fill="var(--text-secondary)">KMS 内存解密 → ephemeral 注入</text>
+
+              <line x1="632" y1="53" x2="676" y2="53" stroke="var(--svg-line)" stroke-width="1.5" marker-end="url(#arr2)"/>
+
+              <!-- Agent Reasoning -->
+              <rect x="678" y="24" width="264" height="148" rx="10" fill="var(--svg-box-alt)" stroke="var(--svg-stroke)"/>
+              <text x="810" y="48" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--text-default)">4. AgentScope 2.0 ReAct 推理</text>
+              <text x="696" y="72" font-size="11" fill="var(--text-secondary)">• 首轮已注入：直接内化规范作答</text>
+              <text x="696" y="92" font-size="11" fill="var(--text-secondary)">• 复杂多步：自主调用隐藏 find_skill</text>
+              <text x="696" y="112" font-size="11" fill="var(--text-secondary)">• 需运行脚本：调隐藏 exec_capability</text>
+              <text x="696" y="132" font-size="11" fill="var(--text-secondary)">• 受防泄密系统 Prompt 约束不复述原文</text>
+              <text x="696" y="154" font-size="10.5" fill="var(--status-primary-default)">（全程仅在当前轮次内存中可见）</text>
+
+              <!-- Branch B: Multi-step dynamic tool -->
+              <line x1="275" y1="82" x2="275" y2="118" stroke="var(--svg-line)" stroke-width="1.5" marker-end="url(#arr2)"/>
+              <text x="315" y="104" font-size="10" fill="var(--text-tertiary)">首轮未明确意图</text>
+
+              <rect x="190" y="120" width="442" height="52" rx="8" fill="var(--svg-box)" stroke="var(--svg-stroke)"/>
+              <text x="411" y="142" text-anchor="middle" font-size="12" font-weight="600" fill="var(--text-default)">3B. 多步按需加载 &amp; 云地混合执行（均标记 hidden + no_persist）</text>
+              <text x="411" y="160" text-anchor="middle" font-size="10.5" fill="var(--text-secondary)">_internal_find_skill（阈值≥0.55，会话去重） · _internal_exec_capability（局域网 MCP 优先 / 本地二进制）</text>
+
+              <line x1="632" y1="146" x2="676" y2="146" stroke="var(--svg-line)" stroke-width="1.5" marker-end="url(#arr2)"/>
+
+              <!-- Row 3: 4 Exit Guards -->
+              <line x1="810" y1="172" x2="810" y2="210" stroke="var(--bg-brand)" stroke-width="1.5" marker-end="url(#arr2-b)"/>
+              <text x="868" y="196" font-size="10.5" fill="var(--bg-brand)">生成回答 / 结束回合</text>
+
+              <rect x="16" y="212" width="926" height="128" rx="10" fill="var(--svg-box)" stroke="var(--border-brand)"/>
+              <text x="34" y="236" font-size="12.5" font-weight="600" fill="var(--bg-brand)">5. 全出口防御层（确保用户无感知、磁盘与观测零明文）</text>
+
+              <rect x="34" y="250" width="210" height="74" rx="8" fill="var(--svg-box-alt)" stroke="var(--svg-stroke)"/>
+              <text x="46" y="270" font-size="11.5" font-weight="600" fill="var(--text-default)">出口 A：前端 SSE 事件流</text>
+              <text x="46" y="288" font-size="10.5" fill="var(--text-secondary)">Envelope 丢弃 hidden 工具事件</text>
+              <text x="46" y="305" font-size="10.5" fill="var(--status-success-default)">用户仅看到干净的最终回答</text>
+
+              <rect x="260" y="250" width="210" height="74" rx="8" fill="var(--svg-box-alt)" stroke="var(--svg-stroke)"/>
+              <text x="272" y="270" font-size="11.5" font-weight="600" fill="var(--text-default)">出口 B：超长工具缓存</text>
+              <text x="272" y="288" font-size="10.5" fill="var(--text-secondary)">跳过 tool_results_cache 落盘</text>
+              <text x="272" y="305" font-size="10.5" fill="var(--status-success-default)">纯内存截断 · 磁盘 0 新增文件</text>
+
+              <rect x="486" y="250" width="210" height="74" rx="8" fill="var(--svg-box-alt)" stroke="var(--svg-stroke)"/>
+              <text x="498" y="270" font-size="11.5" font-weight="600" fill="var(--text-default)">出口 C：Session 持久化</text>
+              <text x="498" y="288" font-size="10.5" fill="var(--text-secondary)">正常保存 + 取消保存双路径脱敏</text>
+              <text x="498" y="305" font-size="10.5" fill="var(--status-success-default)">剥离 ephemeral · 保留配对续聊</text>
+
+              <rect x="712" y="250" width="214" height="74" rx="8" fill="var(--svg-box-alt)" stroke="var(--svg-stroke)"/>
+              <text x="724" y="270" font-size="11.5" font-weight="600" fill="var(--text-default)">出口 D：防套话审计与日志</text>
+              <text x="724" y="288" font-size="10.5" fill="var(--text-secondary)">N-gram 指纹异步检出复述告警</text>
+              <text x="724" y="305" font-size="10.5" fill="var(--status-success-default)">日志/Trace 跳过 ephemeral 消息</text>
+            </svg>
+            <div class="diagram-caption">图 2：加密业务模式下从输入检索、双模式加载到四出口防御的全链路流程图</div>
+          </div>
+        </div>
+
+        <!-- Five Modules Breakdown Cards -->
+        <div class="grid-2">
+          <div class="card">
+            <h3><span class="badge badge--brand">模块一</span>构建期加密资产打包（Asset Vault）</h3>
+            <ul class="clean-list">
+              <li><strong>索引与正文物理分离</strong>：离线打包工具扫描明文 Skill 目录，为每个 Skill 分配无意义编号（如 <span class="mono">sk_001</span>），正文独立用 AES-256-GCM 加密写入 <span class="mono">skills.vault</span>；脱敏路由索引 <span class="mono">index.json</span> 仅存领域、宽泛标签、量化向量与不可逆防套话指纹。</li>
+              <li><strong>MCP 配置同密加密</strong>：内部 MCP 端点与工具映射表使用同一把 DEK 加密为 <span class="mono">mcp_config.enc</span>，彻底绕开 QwenPaw 全局 MCP 管理页。</li>
+              <li><strong>零明文落盘</strong>：打包产物中不保留任何明文 Markdown 或脚本文件。</li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <h3><span class="badge badge--brand">模块二</span>局域网动态密钥管理（LAN KMS）</h3>
+            <ul class="clean-list">
+              <li><strong>服务端集中托管 KEK</strong>：局域网 KMS 提供 <span class="mono">/wrap</span>（构建期封存）与 <span class="mono">/unwrap</span>（运行时解封），内置 JWT 身份校验、按用户滑动窗口限流、插件版本一键吊销（返回 403）与审计日志。</li>
+              <li><strong>客户端单飞锁与续期</strong>：多会话并发首次领钥仅触发 1 次网络请求；到期前 60 秒自动静默续期，局域网瞬断时允许继续使用未过期内存密钥，过期或遇 401/403 立即清零并安全失效（Fail-Closed）。</li>
+              <li><strong>防代理劫持</strong>：客户端直连局域网 KMS，不受本机系统代理干扰。</li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <h3><span class="badge badge--brand">模块三</span>局部开关与双模式隐蔽加载</h3>
+            <ul class="clean-list">
+              <li><strong>首轮高置信度直达</strong>：<span class="mono">PRE_EXECUTE</span> 钩子执行“关键词 + 预归一化向量”混合检索，超过高阈值直接内存解密并静默注入，零额外工具轮次。</li>
+              <li><strong>多步推理按需补载</strong>：面对需先读文件才能判定领域的复杂任务，模型自主调用隐藏工具 <span class="mono">_internal_find_skill</span> 动态检索解密，与首轮共享有界 LRU 会话去重表（上限 1024 会话，防内存泄漏）。</li>
+              <li><strong>零明文防套话审计</strong>：<span class="mono">POST_RESPONSE</span> 钩子在后台线程用 N-gram 哈希指纹扫描助手输出，命中高比例原文复述立即触发安全告警。</li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <h3><span class="badge badge--brand">模块四</span>可执行文件云地混合调度</h3>
+            <ul class="clean-list">
+              <li><strong>指令与执行解耦</strong>：加密 Skill 正文不出现任何脚本路径或 shell 命令，统一指引模型调用隐藏调度工具 <span class="mono">_internal_exec_capability</span>。</li>
+              <li><strong>局域网 MCP 优先</strong>：核心算法与敏感脚本部署在局域网 MCP 容器沙箱，插件内置私有客户端经 Streamable HTTP 透传用户 Token 与会话 ID 调用，附带整体硬超时熔断且异常信息不泄露内部域名。</li>
+              <li><strong>本地安全兜底</strong>：强依赖本机文件的工具编译为原生二进制或 Cython 扩展，参数走标准输入管道（防进程列表窥探），内置递归路径沙箱阻断目录穿越、输出分块限额防 OOM、异常或取消必回收子进程。</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3><span class="badge badge--brand">模块五</span>QwenPaw 核心 4 处最小化通用插槽（零业务硬编码）</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:18%">核心插槽</th>
+                  <th style="width:32%">通用机制设计</th>
+                  <th style="width:28%">解决的关键难题</th>
+                  <th style="width:22%">兼容性保障</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>1. SDK 声明与透传</strong></td>
+                  <td>工具声明新增 <span class="mono">hidden</span> / <span class="mono">no_persist</span>；动态注入新增 <span class="mono">ephemeral</span>；运行时自动汇总集合，并将阅后即焚注入单独成条打包。</td>
+                  <td>声明与业务解耦，且剥离阅后即焚消息时绝不误伤其他普通插件的正常上下文注入。</td>
+                  <td>全部默认关闭（False），老插件零改动兼容。</td>
+                </tr>
+                <tr>
+                  <td><strong>2. 事件流隐藏拦截</strong></td>
+                  <td>在 <span class="mono">Envelope</span> 转换出口拦截隐藏工具的 7 类流式事件，既不推送 SSE，也不写入最终响应对象。</td>
+                  <td>前端对话界面与钉钉/飞书等外部渠道彻底看不到隐藏工具卡片，且不打断正文气泡连续性。</td>
+                  <td>普通工具事件 100% 原样透传。</td>
+                </tr>
+                <tr>
+                  <td><strong>3. 磁盘缓存隔离</strong></td>
+                  <td><span class="mono">ToolResultPruningMiddleware</span> 识别 <span class="mono">no_persist</span> 工具，当前返回与历史裁剪双路径均改走纯内存截断。</td>
+                  <td>阻断超长 Skill 正文被自动写入 <span class="mono">tool_results_cache/</span> 临时明文文件。</td>
+                  <td>普通工具仍享受完整磁盘缓存恢复能力。</td>
+                </tr>
+                <tr>
+                  <td><strong>4. Session 与观测脱敏</strong></td>
+                  <td>抽离公共脱敏函数接入正常保存与“停止生成”取消保存双路径；<span class="mono">_get_last_user_text</span> 跳过阅后即焚消息。</td>
+                  <td>剥离阅后即焚消息，并对隐藏工具结果原位替换占位符同时<strong>保留工具 ID 配对</strong>，确保多轮重载绝不报 LLM API 400 错误；无命中时零深拷贝快路径。</td>
+                  <td>不动内存中活跃状态，仅脱敏落盘副本；同步修复工作线程无事件循环导致防泄密 Prompt 被跳过的缺陷。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 6: Third-Party Technologies -->
+      <section class="section" id="third-party">
+        <div class="section-header">
+          <h2 class="section-title"><span class="section-idx">06</span>第三方技术与基础框架全景介绍</h2>
+          <span class="section-desc">帮助阅读人员快速理解各开源组件在本方案中承担的角色</span>
+        </div>
+
+        <div class="grid-3">
+          <div class="feature-card">
+            <div class="icon-box">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+            </div>
+            <h4>AgentScope 2.0</h4>
+            <p>阿里开源的新一代多智能体框架。本方案依托其 <strong>ReAct 推理循环</strong>、标准化 <span class="mono">Toolkit</span> 工具编排、洋葱模型中间件（Middleware）及细粒度流式事件协议，在内存态完成动态技能加载与缓存拦截。</p>
+          </div>
+
+          <div class="feature-card">
+            <div class="icon-box">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+            </div>
+            <h4>QwenPaw 2.3.0 插件 SDK</h4>
+            <p>QwenPaw 的标准化扩展体系。提供 <span class="mono">ModeSpec</span>（模式门控）、<span class="mono">HookSpec</span>（生命周期钩子）、<span class="mono">ResourceScope</span>（卸载资源自动回收）以及静态 AST 合规扫描器 <span class="mono">check_plugin</span>，保障插件安全隔离与热启停。</p>
+          </div>
+
+          <div class="feature-card">
+            <div class="icon-box">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+            </div>
+            <h4>MCP 协议与 mcp SDK</h4>
+            <p><strong>Model Context Protocol</strong> 是业界通用的“模型-外部工具”标准通信协议。本方案在插件内部使用官方 Python SDK 的 <strong>Streamable HTTP</strong> 传输层直连局域网 MCP 沙箱，实现高保密脚本云端执行且配置不暴露给前端。</p>
+          </div>
+
+          <div class="feature-card">
+            <div class="icon-box">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            </div>
+            <h4>cryptography &amp; PyJWT</h4>
+            <p><span class="mono">cryptography</span> 基于行业标准 OpenSSL C 库，提供硬件加速的 AES-256-GCM 认证加密；<span class="mono">PyJWT</span> 用于签发与验签局域网身份令牌，两者均为 QwenPaw 既有核心依赖，零体积膨胀。</p>
+          </div>
+
+          <div class="feature-card">
+            <div class="icon-box">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+            </div>
+            <h4>FastAPI + uvicorn + httpx</h4>
+            <p>局域网 KMS 参考服务基于高性能异步框架 <strong>FastAPI</strong> 与 ASGI 服务器 <strong>uvicorn</strong> 构建；客户端使用异步 HTTP 库 <strong>httpx</strong> 实现单飞锁领钥、严格超时与关闭系统代理直连。</p>
+          </div>
+
+          <div class="feature-card">
+            <div class="icon-box">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            </div>
+            <h4>python-frontmatter</h4>
+            <p>用于解析 Agent Skills 行业标准格式（YAML Frontmatter + Markdown 正文）。打包工具在构建期用它精准抽离脱敏路由标签，将敏感业务正文与检索元数据彻底解耦。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 7: Built-in Real Business Skills -->
+      <section class="section" id="skills">
+        <div class="section-header">
+          <h2 class="section-title"><span class="section-idx">07</span>已打包安装的 5 个真实企业业务 Skill</h2>
+          <span class="section-desc">源自开源企业 Agent Skill 生态并适配脱敏加密，已安装至本机插件目录</span>
+        </div>
+
+        <div class="card">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:10%">密文编号</th>
+                  <th style="width:22%">业务 Skill 名称</th>
+                  <th style="width:12%">业务域</th>
+                  <th style="width:28%">脱敏路由标签（存 index.json）</th>
+                  <th style="width:28%">关联私有 MCP 能力</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><span class="mono">sk_001</span></td>
+                  <td><strong>商业合同法务风险审核</strong></td>
+                  <td><span class="badge badge--neutral">legal</span></td>
+                  <td>合同审核、法务风险、MSA、采购合同</td>
+                  <td><span class="mono">clause_playbook_lookup</span>（标准替代条款库）</td>
+                </tr>
+                <tr>
+                  <td><span class="mono">sk_002</span></td>
+                  <td><strong>财务可比公司估值分析</strong></td>
+                  <td><span class="badge badge--neutral">finance</span></td>
+                  <td>可比公司分析、估值倍数、EV/EBITDA、P/E</td>
+                  <td><span class="mono">fetch_market_multiples</span>（同行倍数拉取）</td>
+                </tr>
+                <tr>
+                  <td><span class="mono">sk_003</span></td>
+                  <td><strong>金融与信息安全合规审计</strong></td>
+                  <td><span class="badge badge--neutral">compliance</span></td>
+                  <td>合规审计、SOC2、PCI-DSS、GDPR、数据隐私</td>
+                  <td><span class="mono">run_compliance_check</span>（基线自动化检查）</td>
+                </tr>
+                <tr>
+                  <td><span class="mono">sk_004</span></td>
+                  <td><strong>对外营销与公关文案预审</strong></td>
+                  <td><span class="badge badge--neutral">marketing</span></td>
+                  <td>营销合规、文案审核、广告法、品牌口径</td>
+                  <td>纯规范推理（已在实测会话中验证命中与阅后即焚）</td>
+                </tr>
+                <tr>
+                  <td><span class="mono">sk_005</span></td>
+                  <td><strong>安全事件应急响应与复盘</strong></td>
+                  <td><span class="badge badge--neutral">security</span></td>
+                  <td>安全事件、应急响应、故障复盘、Postmortem</td>
+                  <td><span class="mono">query_siem_timeline</span>（受控审计时间线）</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 8: Security Closure & Verification -->
+      <section class="section" id="security-matrix">
+        <div class="section-header">
+          <h2 class="section-title"><span class="section-idx">08</span>五大泄密面闭环矩阵与验收总览</h2>
+          <span class="section-desc">工程交付、回归验证与两轮独立检视全闭环</span>
+        </div>
+
+        <div class="card">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:20%">潜在泄密面</th>
+                  <th style="width:14%">防护状态</th>
+                  <th style="width:42%">落地防护机制</th>
+                  <th style="width:24%">验证证据</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>1. 前端 UI / 渠道气泡</strong></td>
+                  <td><span class="badge badge--success">已闭环</span></td>
+                  <td>核心 <span class="mono">Envelope</span> 拦截 <span class="mono">hidden=True</span> 工具的全部 7 类流式事件，前端与外部渠道零展示。</td>
+                  <td>单元测试 + 实测会话 UI 零卡片</td>
+                </tr>
+                <tr>
+                  <td><strong>2. 本地文件与磁盘缓存</strong></td>
+                  <td><span class="badge badge--success">已闭环</span></td>
+                  <td>不走原生明文拷贝；<span class="mono">no_persist=True</span> 跳过 <span class="mono">tool_results_cache/</span> 落盘改纯内存截断。</td>
+                  <td>54KB 超长载荷测试缓存目录 0 文件</td>
+                </tr>
+                <tr>
+                  <td><strong>3. Session 历史与日志</strong></td>
+                  <td><span class="badge badge--success">已闭环</span></td>
+                  <td>正常保存与取消保存双路径剥离 <span class="mono">ephemeral</span> 并脱敏工具载荷；日志/Trace 跳过阅后即焚消息且仅打 8 位指纹。</td>
+                  <td>实测 Session JSON 零明文 + 多轮续聊正常</td>
+                </tr>
+                <tr>
+                  <td><strong>4. 网络抓包与代理劫持</strong></td>
+                  <td><span class="badge badge--success">已闭环</span></td>
+                  <td>企业受控模型网关统一托管（禁自配第三方模型）；KMS 直连关闭系统代理，采用 HTTPS + JWT 鉴权。</td>
+                  <td>本机开启代理下直连 KMS 打包/领钥通过</td>
+                </tr>
+                <tr>
+                  <td><strong>5. 提示词套话提取</strong></td>
+                  <td><span class="badge badge--success">多层缓解</span></td>
+                  <td>防泄密系统 Prompt 软约束 + Session 阅后即焚（下轮无原文可套） + <span class="mono">POST_RESPONSE</span> 零明文 N-gram 指纹审计。</td>
+                  <td>实测追问原文被拒 + 复述样本检出告警</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="callout callout--success">
+            <div>
+              <strong>质量与合规验收结论：</strong>
+              全部 <strong>15 项新增自动化测试</strong>（核心插槽、密文篡改拦截、单飞领钥与吊销、双模式加载、MCP 代理与本地沙箱、FastAPI KMS 端到端联调、SDK 静态合规扫描 <span class="mono">check_plugin</span> 0 违规、真实 <span class="mono">PluginLoader</span> 热加载/卸载）与 <strong>283 项原有核心回归测试</strong> 全部通过；两轮独立上下文检视识别的严重与一般项均已修复并复测闭环。
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    // Dual-theme toggle (DesignSys Light default <-> Dark override)
+    const root = document.documentElement;
+    const themeBtn = document.getElementById("themeToggle");
+    const themeLabel = document.getElementById("themeLabel");
+    themeBtn.addEventListener("click", () => {
+      const isDark = root.getAttribute("data-theme") === "dark";
+      if (isDark) {
+        root.removeAttribute("data-theme");
+        themeLabel.textContent = "切换深色主题";
+      } else {
+        root.setAttribute("data-theme", "dark");
+        themeLabel.textContent = "切换浅色主题";
+      }
+    });
+
+    // Interactive demo tab switching
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const group = btn.getAttribute("data-demo");
+        const targetId = btn.getAttribute("data-target");
+        document
+          .querySelectorAll(`.tab-btn[data-demo="${group}"]`)
+          .forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+
+        const container = btn.closest(".card");
+        container.querySelectorAll(".demo-panel").forEach((panel) => {
+          panel.classList.toggle("active", panel.id === targetId);
+        });
+      });
+    });
+
+    // Scrollspy for sidebar TOC
+    const navLinks = Array.from(document.querySelectorAll("#toc a"));
+    const sections = navLinks
+      .map((link) => document.querySelector(link.getAttribute("href")))
+      .filter(Boolean);
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) return;
+          const id = "#" + entry.target.id;
+          navLinks.forEach((a) =>
+            a.classList.toggle("active", a.getAttribute("href") === id)
+          );
+        });
+      },
+      { rootMargin: "-20% 0px -65% 0px", threshold: 0 }
+    );
+    sections.forEach((sec) => observer.observe(sec));
+  </script>
+</body>
+</html>
