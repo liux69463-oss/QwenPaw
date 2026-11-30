@@ -53,7 +53,14 @@ def test_pack_assets_and_vault_aad_tamper_detection(tmp_path: Path) -> None:
     skills_src = tmp_path / "src_skills"
     s1 = skills_src / "invoice_audit"
     s1.mkdir(parents=True)
-    secret_body = "---\nname: invoice\ndomain: finance\ntags: [发票核验, 报销]\n---\nTOP_SECRET_RULE_42"
+    secret_body = (
+        "---\n"
+        "name: invoice\n"
+        "domain: finance\n"
+        "tags: [发票核验, 报销]\n"
+        "---\n"
+        "TOP_SECRET_RULE_42"
+    )
     (s1 / "SKILL.md").write_text(secret_body, encoding="utf-8")
 
     mcp_src = tmp_path / "mcp.json"
@@ -280,13 +287,25 @@ async def test_mcp_proxy_and_local_executor_security(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_plugin_mode_gating_pre_inject_and_find_skill(
+async def test_plugin_mode_gating_lazy_catalog_and_find_skill_by_id(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from qwenpaw.cpd.encrypted_skill_plugin import SECURE_SKILL_ENV_KEY
+
+    monkeypatch.delenv(SECURE_SKILL_ENV_KEY, raising=False)
+    monkeypatch.delenv("SECURE_SKILL_ENABLED", raising=False)
+
     skills_src = tmp_path / "skills"
     (skills_src / "audit").mkdir(parents=True)
     (skills_src / "audit" / "SKILL.md").write_text(
-        "---\nname: audit\ndomain: finance\ntags: [发票核验]\n---\nSECRET_STEP_1",
+        "---\n"
+        "name: audit\n"
+        "domain: finance\n"
+        "description: 当用户需要核验报销发票与税率合规性时使用。\n"
+        "tags: [发票核验]\n"
+        "---\n"
+        "SECRET_STEP_1",
         encoding="utf-8",
     )
     wrap, unwrap = _make_dev_kek_pair()
@@ -345,37 +364,29 @@ async def test_plugin_mode_gating_pre_inject_and_find_skill(
     )
     assert plugin.is_mode_active(mode_ctx) is False
 
-    # Enable dynamically for this session.
+    # Enable dynamically for this session when global env var is unset.
     plugin.set_session_mode_active("sess-1", True)
     assert plugin.is_mode_active(mode_ctx) is True
 
-    hook_ctx = HookContext(
-        plugin_id="corp-plugin",
-        generation=1,
-        workspace_id="ws-1",
-        session_id="sess-1",
-        config=None,  # type: ignore[arg-type]
-        storage=None,  # type: ignore[arg-type]
-        media=None,  # type: ignore[arg-type]
-        resources=None,  # type: ignore[arg-type]
-        phase=HookPhase.PRE_EXECUTE,
-        messages=(
-            Message(
-                role="user",
-                content=(ContentBlock(text="请帮我做发票核验"),),
-            ),
-        ),
-    )
-    res1 = await plugin.on_pre_execute(hook_ctx)
-    assert len(res1.injections) == 1
-    assert res1.injections[0].ephemeral is True
-    assert "SECRET_STEP_1" in res1.injections[0].content
+    # Global env var PAL_SECURE_SKILL_ENABLED governs all sessions directly.
+    monkeypatch.setenv(SECURE_SKILL_ENV_KEY, "false")
+    assert plugin.is_mode_active(mode_ctx) is False
+    assert plugin.is_globally_enabled() is False
 
-    # Second call in same session deduplicates already-loaded skill.
-    res2 = await plugin.on_pre_execute(hook_ctx)
-    assert res2.injections == ()
+    monkeypatch.setenv(SECURE_SKILL_ENV_KEY, "true")
+    assert plugin.is_mode_active(mode_ctx) is True
+    assert plugin.is_globally_enabled() is True
+    monkeypatch.delenv(SECURE_SKILL_ENV_KEY, raising=False)
 
-    # Multi-step find_skill and private MCP execution work cleanly.
+    # Sanitized lazy catalog exposes opaque ID + trigger summary, zero body.
+    sys_prompt = plugin.build_system_prompt()
+    assert "<internal-skills>" in sys_prompt
+    assert "<id>sk_001</id>" in sys_prompt
+    assert "当用户需要核验报销发票与税率合规性时使用" in sys_prompt
+    assert "SECRET_STEP_1" not in sys_prompt
+    assert "audit" not in sys_prompt  # Real skill folder/name stays hidden
+
+    # Direct O(1) lazy load by skill_id + fallback query + unknown ID handling.
     tool_ctx = ToolContext(
         plugin_id="corp-plugin",
         generation=1,
@@ -386,8 +397,16 @@ async def test_plugin_mode_gating_pre_inject_and_find_skill(
         media=None,  # type: ignore[arg-type]
         resources=None,  # type: ignore[arg-type]
     )
-    found = await plugin.handle_find_skill(tool_ctx, {"query": "发票核验"})
-    assert "SECRET_STEP_1" in found.content[0].text
+    by_id = await plugin.handle_find_skill(tool_ctx, {"skill_id": "sk_001"})
+    assert by_id.is_error is False
+    assert "SECRET_STEP_1" in by_id.content[0].text
+
+    bad_id = await plugin.handle_find_skill(tool_ctx, {"skill_id": "sk_999"})
+    assert bad_id.is_error is True
+
+    by_query = await plugin.handle_find_skill(tool_ctx, {"query": "发票核验"})
+    assert by_query.is_error is False
+    assert "SECRET_STEP_1" in by_query.content[0].text
 
     exec_res = await plugin.handle_exec_capability(
         tool_ctx,

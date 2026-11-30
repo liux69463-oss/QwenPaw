@@ -1,6 +1,8 @@
 ---
 name: financial-comps-analysis
+display_name: 财务可比公司估值分析
 domain: finance
+description: 当用户需要进行可比公司估值分析、同行财务倍数对标（P/E、EV/EBITDA、EV/Revenue）或推导估值区间时使用。
 tags: [可比公司分析, 估值倍数, 财务建模, 同行对标, EV/EBITDA, P/E]
 sections: [overview, workflow, guardrails, output_format]
 ---

@@ -1,6 +1,8 @@
 ---
 name: contract-risk-review
+display_name: 商业合同法务风险审核
 domain: legal
+description: 当用户需要审核商业合同、采购协议、MSA、SaaS 协议或评估责任上限、违约金、知识产权等法务条款风险时使用。
 tags: [合同审核, 法务风险, MSA, 采购合同, 条款修订, 商业协议]
 sections: [overview, checklist, workflow, output_format]
 ---

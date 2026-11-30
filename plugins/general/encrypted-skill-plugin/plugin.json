@@ -6,7 +6,8 @@
   "description": "Mode-gated encrypted built-in skills and private MCP capability proxy.",
   "author": "QwenPaw Team",
   "entry": {
-    "backend": "main.py"
+    "backend": "main.py",
+    "frontend": "frontend/dist/index.js"
   },
   "sdk": {
     "version": "1.0.0",

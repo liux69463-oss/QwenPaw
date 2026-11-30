@@ -1,6 +1,8 @@
 ---
 name: security-incident-response
+display_name: 安全事件应急响应与复盘
 domain: security
+description: 当用户需要处置线上安全告警、疑似数据泄露、密钥外泄、账号异常等安全事件或编写无责故障复盘（Postmortem）时使用。
 tags: [安全事件, 应急响应, 故障复盘, Postmortem, SEV1, 漏洞处置]
 sections: [overview, severity, playbook, postmortem]
 ---

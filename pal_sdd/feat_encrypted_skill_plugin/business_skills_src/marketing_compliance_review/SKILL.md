@@ -1,6 +1,8 @@
 ---
 name: marketing-compliance-review
+display_name: 对外营销与公关文案预审
 domain: marketing
+description: 当用户需要对官网宣传文案、公关稿、产品白皮书或金融推介材料进行广告法合规、极限词排查与品牌口径预审时使用。
 tags: [营销合规, 文案审核, 广告法, 品牌口径, 对外宣传, 金融营销]
 sections: [overview, rules, output_format]
 ---

@@ -1,0 +1,8 @@
+{
+  "name": "encrypted-skill-plugin-ui",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "build": "esbuild src/index.tsx --bundle --format=esm --target=es2020 --outfile=dist/index.js"
+  }
+}

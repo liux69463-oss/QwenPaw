@@ -3,9 +3,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 from dataclasses import dataclass
+import html
 import json
 import logging
 import math
@@ -24,6 +26,12 @@ EXACT_TAG_SCORE = 0.9
 MAX_OVERLAP_SCORE = 0.85
 HYBRID_KW_WEIGHT = 0.35
 HYBRID_VEC_WEIGHT = 0.65
+DEFAULT_EMBED_TIMEOUT_SECS = 5.0
+
+
+def build_default_summary(domain: str, tags: list[str]) -> str:
+    tag_str = "、".join(tags[:5]) if tags else domain
+    return f"当任务涉及 {domain} 领域（{tag_str}）时使用。"
 
 
 @dataclass(frozen=True)
@@ -31,6 +39,14 @@ class SkillHit:
     skill_id: str
     score: float
     domain: str = ""
+    sections: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class CatalogEntry:
+    skill_id: str
+    domain: str
+    summary: str
     sections: tuple[str, ...] = ()
 
 
@@ -70,7 +86,7 @@ def _dot_similarity(unit_a: list[float], unit_b: list[float]) -> float:
 
 
 class SkillRouter:
-    """Match user queries against sanitized ``index.json`` without plaintext."""
+    """Match queries against sanitized ``index.json`` without plaintext."""
 
     def __init__(
         self,
@@ -78,20 +94,48 @@ class SkillRouter:
         *,
         embed_fn: Callable[[str], Awaitable[list[float]]] | None = None,
     ) -> None:
+        if not isinstance(index_data, dict):
+            raise ValueError("index_data must be a JSON object")
         self._embed_fn = embed_fn
         self._items: list[dict[str, Any]] = []
+        self._catalog: list[CatalogEntry] = []
+        self._name_to_id: dict[str, str] = {}
         self._precomputed_vectors: list[list[float] | None] = []
         self._precomputed_tokens: list[set[str]] = []
 
-        for item in index_data.get("items") or ():
+        for idx, item in enumerate(index_data.get("items") or ()):
             if not isinstance(item, dict) or not item.get("skill_id"):
-                logger.warning("Skipping malformed index item without skill_id")
+                logger.warning(
+                    "Skipping malformed index item missing skill_id "
+                    "(index=%d)",
+                    idx,
+                )
                 continue
             skill_id = str(item["skill_id"])
-            tags = " ".join(str(t) for t in (item.get("tags") or ()))
-            domain = str(item.get("domain") or "")
+            display_name = str(item.get("name") or "").strip()
+            self._name_to_id[skill_id.lower()] = skill_id
+            if display_name:
+                self._name_to_id[display_name.lower()] = skill_id
+            tag_list = [str(t) for t in (item.get("tags") or ()) if str(t)]
+            tags = " ".join(tag_list)
+            domain = str(item.get("domain") or "general")
+            raw_summary = str(item.get("summary") or "").strip()
+            if not raw_summary:
+                raw_summary = build_default_summary(domain, tag_list)
+            sections = tuple(str(s) for s in (item.get("sections") or ()))
+
             self._items.append(item)
-            self._precomputed_tokens.append(_tokenize(f"{domain} {tags}"))
+            self._catalog.append(
+                CatalogEntry(
+                    skill_id=skill_id,
+                    domain=domain,
+                    summary=raw_summary,
+                    sections=sections,
+                ),
+            )
+            self._precomputed_tokens.append(
+                _tokenize(f"{domain} {tags} {raw_summary}"),
+            )
             q8 = item.get("embedding_q8")
             self._precomputed_vectors.append(
                 _decode_q8_unit_vector(q8, skill_id)
@@ -109,6 +153,65 @@ class SkillRouter:
         data = json.loads(path.read_text(encoding="utf-8"))
         return cls(data, embed_fn=embed_fn)
 
+    def list_catalog(self) -> list[CatalogEntry]:
+        """Return sanitized catalog entries safe for lazy system prompt."""
+        return list(self._catalog)
+
+    def resolve_skill_ids(
+        self,
+        names: list[str] | tuple[str, ...],
+        *,
+        limit: int = 5,
+    ) -> list[str]:
+        """Resolve UI-selected skill display names (or IDs) to skill_ids."""
+        resolved: list[str] = []
+        seen: set[str] = set()
+        for raw in names:
+            key = str(raw or "").strip().lower()
+            if not key:
+                continue
+            sid = self._name_to_id.get(key)
+            if sid and sid not in seen:
+                seen.add(sid)
+                resolved.append(sid)
+                if len(resolved) >= limit:
+                    break
+        return resolved
+
+    def format_catalog_prompt(
+        self,
+        tool_name: str = "_internal_find_skill",
+    ) -> str:
+        """Render an AgentScope-style sanitized lazy catalog block."""
+        if not self._catalog:
+            return ""
+        lines = [
+            "<internal-skills>",
+            "以下是当前可用的内部专业执行指南目录（仅含编号与触发条件，不含具体规则正文）。",
+            (
+                f"当用户请求匹配任一指南的触发条件时，你必须先调用 "
+                f"`{tool_name}(skill_id=\"<编号>\")` 加载完整规范，"
+                "再严格依据规范执行任务。"
+            ),
+            "",
+            "# Available Internal Skills:",
+        ]
+        for entry in self._catalog:
+            safe_id = html.escape(entry.skill_id, quote=False)
+            safe_domain = html.escape(entry.domain, quote=False)
+            safe_summary = html.escape(entry.summary, quote=False)
+            lines.extend(
+                [
+                    "<skill>",
+                    f"<id>{safe_id}</id>",
+                    f"<domain>{safe_domain}</domain>",
+                    f"<when_to_use>{safe_summary}</when_to_use>",
+                    "</skill>",
+                ],
+            )
+        lines.append("</internal-skills>")
+        return "\n".join(lines)
+
     async def search(
         self,
         query: str,
@@ -125,11 +228,12 @@ class SkillRouter:
         query_unit: list[float] | None = None
         if self._embed_fn is not None and any(self._precomputed_vectors):
             try:
-                raw_vec = await self._embed_fn(query)
+                async with asyncio.timeout(DEFAULT_EMBED_TIMEOUT_SECS):
+                    raw_vec = await self._embed_fn(query)
                 query_unit = _normalize(raw_vec)
             except Exception as exc:
                 logger.warning(
-                    "Embedding query failed (err=%s); falling back to keywords",
+                    "Embedding query failed (err=%s); keyword fallback",
                     type(exc).__name__,
                 )
                 query_unit = None

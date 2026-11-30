@@ -209,3 +209,67 @@ async def test_e2e_lan_kms_wrap_pack_load_decrypt_and_revoke(
     assert denied.is_error is True
     with pytest.raises(KeyManagerError):
         await plugin._key_manager.get_dek()
+
+
+@pytest.mark.asyncio
+async def test_load_or_create_dev_kek_persists_across_restarts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from qwenpaw.cpd.encrypted_skill_plugin import (
+        create_dev_kms_app,
+        load_or_create_dev_kek,
+    )
+
+    monkeypatch.delenv("PAL_KMS_DEV_KEK_HEX", raising=False)
+    kek_file = tmp_path / "dev_kms_kek.hex"
+    first = load_or_create_dev_kek(kek_file)
+    second = load_or_create_dev_kek(kek_file)
+    assert len(first) == 32
+    assert first == second
+    assert kek_file.is_file()
+
+    # Simulate KMS restart: app1 wraps DEK, fresh app2 unwraps with same file.
+    dek = os.urandom(32)
+    app1 = create_dev_kms_app(kek_file=kek_file, expected_token="tok")
+    app2 = create_dev_kms_app(kek_file=kek_file, expected_token="tok")
+    headers = {"Authorization": "Bearer tok"}
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app1),
+        base_url="http://kms.local",
+    ) as client1:
+        health = await client1.get("/health")
+        assert health.status_code == 200
+        wrap_resp = await client1.post(
+            "/api/v1/kms/wrap",
+            headers=headers,
+            json={
+                "plugin_id": "encrypted-skill-plugin",
+                "plugin_version": "1.0.0",
+                "dek_b64": base64.b64encode(dek).decode("ascii"),
+            },
+        )
+        assert wrap_resp.status_code == 200
+        wrapped = wrap_resp.json()
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app2),
+        base_url="http://kms.local",
+    ) as client2:
+        unwrap_resp = await client2.post(
+            "/api/v1/kms/unwrap",
+            headers=headers,
+            json={
+                "plugin_id": "encrypted-skill-plugin",
+                "plugin_version": "1.0.0",
+                "kms_key_id": wrapped["kms_key_id"],
+                "wrapped_dek": wrapped["wrapped_dek"],
+            },
+        )
+        assert unwrap_resp.status_code == 200
+        assert base64.b64decode(unwrap_resp.json()["dek_b64"]) == dek
+
+    # Env override takes precedence over file.
+    fixed_hex = "ab" * 32
+    monkeypatch.setenv("PAL_KMS_DEV_KEK_HEX", fixed_hex)
+    assert load_or_create_dev_kek(kek_file) == bytes.fromhex(fixed_hex)

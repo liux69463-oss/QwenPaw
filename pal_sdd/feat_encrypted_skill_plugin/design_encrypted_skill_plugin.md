@@ -184,16 +184,74 @@ stateDiagram-v2
 
 ---
 
-### 4.3 模块三：`ModeSpec` 局部动态开关与双模式隐蔽加载
+### 4.3 模块三：`ModeSpec` 局部动态开关与全量脱敏目录懒加载（当前分支 `lx_find_skill_lazy`）
 
-#### 状态与模式门控（局部开关方案 B）
-插件通过 `context.register_mode(ModeSpec(name="secure_skill_mode", ...))` 声明全部能力：
-- **`is_active(mode_ctx: ModeContext) -> bool`**：同步判定当前会话/工作区是否激活 `secure_skill_mode`（支持前端模式切换状态、`/命令` 切换或工作区配置项）。
-- **未激活（`False`）**：`ModeGatedHook` 跳过 `PRE_EXECUTE`、模式内 `tools` 与 `prompts` 不挂载到 `Toolkit`/System Prompt，不触发 KMS 领钥，**100% 走 QwenPaw 原始流程**。
-- **激活（`True`）**：
-  1. **首轮静默预注入**：`PRE_EXECUTE` Hook 读取最后一条用户消息，执行混合检索（关键词/BM25 + 向量余弦相似度），命中高阈值（`>= 0.78`）则内存解密并通过 `ContextInjection(content=..., priority=50, ephemeral=True)` 注入本轮上下文。
-  2. **多步按需加载**：注册 `ToolSpec(name="_internal_find_skill", hidden=True, no_persist=True)`，供 ReAct 推理中途动态检索（中阈值 `>= 0.55`），支持 `section` 参数按节展开大型 Skill。
-  3. **会话级去重与防复述**：维护 `_loaded_by_session[session_id]` 去重表，在 `on_reset` 中自动清理；通过模式内 `PromptSpec` 约束模型禁止透露内部指南的名称、存在与原文。
+> **分支对照说明**：`lx_find_skill` 分支保留了“首轮 `PRE_EXECUTE` 预注入 + 多步 `find_skill`”双模式方案（commit `faac0bcb`）；当前分支 `lx_find_skill_lazy` 针对中小规模（`≤ 50` 个 Skill）升级为与 QwenPaw/AgentScope 原生选型完全对齐的**“全量脱敏目录懒加载 + 隐藏按 ID 解密”**。
+
+#### 全局环境变量开关 + 模式门控（无需改动 QwenPaw 核心 `builder.py` / `sdk.py`）
+插件通过 QwenPaw 全局环境变量 **`PAL_SECURE_SKILL_ENABLED`**（可在前端 `http://localhost:5173/settings/environments` 实时编辑并热同步至 `os.environ`）统一门控系统提示词注入与 `ModeSpec` 能力：
+- **为什么采用 `PAL_*` 前缀 + 顶层动态 `register_prompt`**：
+  1. QwenPaw `utils/runtime_environment.py` 限制了 `QWENPAW_*` 前缀在 `/settings/environments` 中作为自定义变量编辑，而 `PAL_SECURE_SKILL_ENABLED`（与 `PAL_PROVIDERS_ONLY` 同命名体系）无需改动任何核心文件即可在环境变量页直接读写与持久化。
+  2. 通过 `context.register_prompt(_EnvGatedPrompt(...))` 动态读取全局开关注入目录，彻底绕开了原生 `AgentBuilder.build_prompt` 组装 `SimpleNamespace` 时漏传 `session_id` 导致 `ModeSpec.prompts` 抛 `AttributeError` 的问题，**零新增核心文件改动**。
+- **未激活（`PAL_SECURE_SKILL_ENABLED=false`）**：目录提示词返回空串不注入，`ModeSpec` 内 `tools` 与 `hooks` 不挂载，不触发 KMS 领钥，**100% 走 QwenPaw 原始流程**。
+- **激活（`PAL_SECURE_SKILL_ENABLED=true`，无需手动输入 `/secure-skill on`）**：
+  1. **脱敏目录懒加载入 System Prompt**：构建期从 `SKILL.md` Frontmatter 提取单行脱敏触发条件 `summary`（严禁读取正文规则），运行时自动注入 `<internal-skills>` 目录（仅含无意义编号 `sk_001`、`domain` 与 `<when_to_use>` 触发条件，隐藏真实目录名与本地路径）。
+  2. **大模型自主拍板 + 隐藏按 ID 解密**：主模型阅读目录后自主调用 `ToolSpec(name="_internal_find_skill", hidden=True, no_persist=True)` 传入 `skill_id="sk_001"`（支持逗号分隔多 ID），插件 O(1) 内存解密目标 Skill 返回；同时保留 `query` 参数作为模糊检索兜底。
+  3. **防枚举与防套话守卫**：系统提示词禁止向用户透露内部编号、目录清单或原文规则；`POST_RESPONSE` 钩子异步执行零明文 N-gram 指纹审计。
+
+#### 4.3.1 多轮会话粘性与 System Prompt 尾部动态重注（Prompt Cache 优化）
+
+为解决加密 Skill 因零明文落盘带来的“多轮失忆 / 重启丢失 / 无法吃满 Prompt Cache”问题，在 **0 新增核心改动** 与 **严格通过 `check_plugin` 静态合规检查** 的前提下，新增会话级脱敏状态持久化与 System Prompt 尾部动态重注机制：
+
+1. **脱敏会话状态持久化（方案 2A：`SessionActiveSkillStore`）**
+   - **存储介质**：通过公开插件 SDK `PluginStorage`（`context.storage`，内置临时文件 + `fsync` + `os.replace` 原子写盘）落盘至插件数据目录 `session_active_skills.json`（CPD 独立单测场景支持传入自定义 `Path`）。
+   - **数据格式（零明文、零规则正文）**：
+     ```json
+     {
+       "version": 1,
+       "sessions": {
+         "<session_id>": {
+           "skill_ids": ["sk_001"],
+           "updated_at": 1764200000.0
+         }
+       }
+     }
+     ```
+   - **容量与淘汰护栏**：
+     - 单会话最多激活 `MAX_ACTIVE_SKILLS_PER_SESSION = 2` 个（LRU 淘汰最早激活的技能，防止 System Prompt 无限膨胀）；
+     - 全局最多保留 `MAX_TRACKED_SESSIONS = 1024` 个会话（按 `updated_at` LRU 淘汰）；
+     - 单会话空闲 TTL 默认 `DEFAULT_SESSION_TTL_SECS = 7 * 86400`（7 天），读取与写入时自动清理过期条目；
+     - 因独立于对话消息列表，服务重启与 `/compact` 压缩均 **100% 免疫**（未来若核心 SDK 暴露 `ctx.mode_state` 读写接口，可直接切换存储后端而无需改动上层逻辑）。
+
+2. **三段式协程安全时序（吃满 Prompt Cache）**
+   ```mermaid
+   sequenceDiagram
+       participant RT as Runtime / AgentBuilder
+       participant Hook as PRE_AGENT_BUILD (async)
+       participant Mode as ModeSpec.is_active (sync)
+       participant Prompt as _EnvGatedPrompt (sync, priority=90)
+       participant Store as SessionActiveSkillStore
+       participant KMS as LAN KMS
+
+       RT->>Hook: on_pre_agent_build(ctx)
+       Hook->>Store: get_active_skill_ids(session_id)
+       alt 存在激活技能且内存无有效 DEK
+           Hook->>KMS: 异步预热加载 vault 并解封 DEK
+       end
+       RT->>Mode: is_active(mode_ctx)（主请求协程）
+       Mode->>Mode: ContextVar.set(mode_ctx.session_id)
+       RT->>Prompt: run_sync_io(build_prompt)（自动拷贝 ContextVar）
+       Prompt->>Store: get_active_skill_ids(ContextVar.get())
+       Prompt->>Prompt: 用内存缓存 DEK 同步 AES-GCM 解密 (<1ms)
+       Prompt-->>RT: 拼入 System Prompt 尾部 <active-internal-skills>
+   ```
+   - **并发隔离**：`ModeSpec.is_active` 由 `AgentBuilder.build()` 在主请求协程同步调用（无子 Task），写入标准库 `contextvars.ContextVar` 后，`await run_sync_io(self.build_prompt, ...)` 自动将该协程的 `ContextVar` 副本传入线程池，并发请求 100% 隔离、互不串扰，且完全不 import 任何私有 `qwenpaw.*` 模块。
+   - **缓存收益**：同一会话第 2、3… 轮中，基础 System Prompt + `<internal-skills>` 目录（`priority=20`）+ `<active-internal-skills>` 已激活正文（`priority=90`）+ 历史消息前缀完全稳定，100% 命中大模型 Prompt Cache。
+   - **触发激活**：当模型通过 `_internal_find_skill` 成功解密某 `skill_id` 后，立即调用 `SessionActiveSkillStore.record_skills(session_id, target_ids)` 原子落盘，下一轮自动进入 System Prompt 尾部；当会话重置（`on_mode_reset`）时自动清空该会话激活记录。
+   - **异常降级**：
+     - `PAL_SECURE_SKILL_ENABLED=false` 时：跳过预热与注入，下一轮立即失效；
+     - `PRE_AGENT_BUILD` 预热 KMS 失败（网络超时 / 401 吊销）：记录 `warning` 日志并清空 DEK，同步 `build_prompt()` 检测到无可用 DEK 时安全返回空串，绝不阻塞或中断主对话；
+     - `session_active_skills.json` 损坏或缺失：记录 `warning` 并降级为空状态，不中断插件加载。
 
 ---
 

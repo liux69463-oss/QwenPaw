@@ -1,6 +1,8 @@
 ---
 name: fintech-compliance-audit
+display_name: 金融与信息安全合规审计
 domain: compliance
+description: 当用户需要执行 SOC 2、PCI-DSS、GDPR 或个保法等金融与信息安全合规审计、技术基线核查或整改清单梳理时使用。
 tags: [合规审计, SOC2, PCI-DSS, GDPR, 数据隐私, 安全检查]
 sections: [overview, controls, workflow, output_format]
 ---

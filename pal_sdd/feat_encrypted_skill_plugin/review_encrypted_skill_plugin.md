@@ -56,3 +56,46 @@
 | 7 | 日志 | 一般 | `kms_server.py`、`plugin.py`、`loader.py` | 鉴权失败/未知 key 缺日志；多 skill 命中只记首条；加载缺 `info` 摘要 | **已修**：全量补齐审计与状态日志（零明文/零 token） |
 | 8 | 代码品质 | 建议 | `leak_guard.py`、`cli_pack.py` | 未使用 `logger`、魔法数字 `10.0`、token 仅支持命令行参数 | **已修**：删除冗余 logger、提取常量并支持 `QWENPAW_KMS_TOKEN` 环境变量 |
 | 9 | 核心边界 | 严重（流程） | `runtime/message_convert.py` | 核心目录改动需登记审批 | 已同步记入 `acceptance_encrypted_skill_plugin.md`，PR 合入前补齐审批人姓名与方式 |
+
+
+---
+
+## 分支 `lx_find_skill_lazy`（脱敏目录懒加载）独立检视记录
+
+- **检视者**：独立检视 Subagent（`8773b9ea-bbdb-4b7e-a444-c65cc8ba3178`，未提供作者方案说明）
+- **检视时间**：`2026-11-26 14:54`
+- **检视范围**：`cli_pack.py`、`router.py`、`plugin.py`、`plugins/general/encrypted-skill-plugin/main.py`、`test_encrypted_skill_plugin.py`
+
+| # | 类别 | 严重度 | 位置 | 发现 | 处理 |
+|---|---|---|---|---|---|
+| 1 | 性能 | 一般 | `plugin.py`、`main.py` `on_post_response` | 未加载任何 Skill 的会话每轮仍执行 SHA-256 扫描，且 `_loaded_by_session` 只写不读 | **已修**：`on_post_response` 仅在 `self._loaded_by_session.get(ctx.session_id)` 非空时执行扫描 |
+| 2 | 未处理异常 | 一般 | `main.py:handle_find_skill` / `_refresh_dek` / `_decrypt_skill` | 缺少对 `KeyError`/`ValueError`/`TypeError` 的捕获封装 | **已修**：封装为带原因标识的 `RuntimeError` 并在 `handle_find_skill` 全量捕获 |
+| 3 | 未处理异常 | 一般 | `cli_pack.py` | `--mcp-config` 路径不存在时静默跳过；`--dev-local-kek-hex` 未校验十六进制与 32B 长度 | **已修**：显式校验文件存在、顶层为 `dict` 以及 64 位十六进制长度 |
+| 4 | 资源泄漏 | 无发现 | — | 五类必查中资源泄漏类无发现 | 无需处理 |
+| 5 | 阻塞卡顿 | 建议 | `main.py`、`router.py` | `main.py` import 阶段同步读取大密文文件；`router.py` 的 `embed_fn` 缺超时 | **已修**：`main.py` 启动仅读轻量 `index.json`，密文延后至首次调用异步加载；`embed_fn` 包裹 `asyncio.timeout(5.0)` |
+| 6 | 日志 | 一般 | `plugin.py`、`main.py` | 工具最终失败打在 `warning` 而非 `error`，缺少 `workspace_id`/`target_ids`/原因码 | **已修**：升为 `logger.error` 并补齐 `workspace`、`skills` 与脱敏原因码 |
+| 7 | 状态/品质 | 一般 | `plugin.py`、`main.py`、`router.py` | `default_active=True` 时关闭会话用 `pop` 导致无法关闭；XML 特殊字符未转义；默认摘要模板重复 | **已修**：显式写入 `False`、对 `<skill>` XML 字段执行 `html.escape`、抽离共用 `build_default_summary` |
+
+
+---
+
+## 全局环境变量门控（`PAL_SECURE_SKILL_ENABLED`）独立检视记录
+
+- **检视者**：独立检视 Subagent（`e945b4d1-f2c0-486d-bac2-2b31e0edb35e`，未提供作者方案说明）
+- **检视时间**：`2026-11-26 16:29`
+- **检视范围**：`src/qwenpaw/cpd/encrypted_skill_plugin/`、`plugins/general/encrypted-skill-plugin/main.py`、`tests/unit/test_encrypted_skill_plugin.py`、`tests/unit/test_plugin_loader_integration.py`
+
+| # | 类别 | 严重度 | 位置 | 发现 | 处理 |
+|---|---|---|---|---|---|
+| 1 | 性能 | 一般 | `main.py:_ensure_vault_loaded` | 冷启动并发调用无锁，重复执行线程池读取与 JSON 解析 | **已修**：新增独立 `_vault_lock` 实现 double-checked locking（与 `_lock` 解耦防死锁） |
+| 2 | 状态/安全 | 严重 | `plugin.py`、`main.py` | 环境变量未设置而仅按会话开启时，工具挂载但缺少 `ANTI_LEAK_PROMPT` 与目录 | **已修**：`main.py` 收敛为纯全局开关一致门控；`plugin.py` 新增 `PRE_EXECUTE` ephemeral 兜底注入，确保工具与防泄露提示词 100% 同步 |
+| 3 | 未处理异常 | 一般 | `main.py:_ensure_vault_loaded` | `skills.vault` 缺失/损坏时永久置 `_vault_loaded=True` 并伪装为未知编号 | **已修**：强校验 `records` 为 `dict` 后再置位，否则抛 `_PluginError("vault_unavailable")` 并打 `error` 日志 |
+| 4 | 未处理异常 | 一般 | `main.py:handle_exec_capability` | 未校验 `routes`/`route` 类型、`timeout=None` 或 `<=0`、空 `token` | **已修**：抽离 `_ensure_mcp_routes` 与 `_invoke_remote_mcp` 全量校验 |
+| 5 | 未处理异常 | 建议 | `plugin.py:handle_exec_capability` | `KeyManagerError`/`VaultError` 原始 `str(exc)` 暴露给模型返回值 | **已修**：返回统一脱敏文案，内部原因仅写入 `logger.error` |
+| 6 | 未处理异常 | 建议 | `cli_pack.py`、`router.py` | 空 `SKILL.md` 目录静默打包、`SkillRouter` 未校验 `index_data` 为 `dict` | **已修**：显式校验并包装为 `SystemExit` / `ValueError` |
+| 7 | 资源泄漏 | 严重 | `plugin.py`、`main.py` `register()` | 定义了 `on_activate` 但未调用 `context.on_activate(self.on_activate)`，卸载时未触发 `cleanup()` | **已修**：两处 `register()` 均注册 `context.on_activate(self.on_activate)`，并在集成测试断言卸载后 `has_cached_dek is False` |
+| 8 | 阻塞卡顿 | 建议 | `main.py` 模块导入期 | `import` 阶段同步执行 `_load_lightweight_index()` | **已修**：移至 `on_activate` 中通过 `asyncio.to_thread` 异步加载，并改为动态 `builder` 回调 |
+| 9 | 日志 | 一般 | `main.py:handle_toggle_command`、`plugin.py` | 切换开关缺少 `info` 状态审计日志 | **已修**：补齐带 `workspace`/`session`/`enabled` 的 `logger.info` |
+| 10 | 日志/品质 | 一般 | `main.py` 异常分类与函数长度 | `RuntimeError` 过宽、`ExceptionGroup` 吞叶子异常、`handle_exec_capability` 超 50 行 | **已修**：引入 `_PluginError` + `_format_error_reason` 展开 `BaseExceptionGroup`，拆分为 3 个单职责函数 |
+| 11 | 日志 | 建议 | `main.py:_read_json_dict` | 必需资产缺失/损坏仅打 `warning` 或静默 | **已修**：增加 `required=True` 参数升为 `logger.error` |
+| 12 | 核心边界 | 无发现 | — | 本次增量零核心目录文件修改 | 无需处理 |

@@ -1,0 +1,15 @@
+# mcp-oauth-demo requirements
+# Verified with Python 3.12.13
+
+# Runtime (server.py imports: mcp, starlette, uvicorn)
+mcp==1.30.0
+starlette==1.10.0
+uvicorn==0.54.0
+
+# Tests (tests/test_server.py imports: pytest, starlette.testclient)
+pytest==9.2.0
+
+# Installed transitively by mcp (do not need to be listed here):
+#   httpx, httpx-sse, sse-starlette, pydantic, pydantic-settings,
+#   anyio, jsonschema, python-multipart, pyjwt[crypto], python-dotenv,
+#   typing-extensions, typing-inspection

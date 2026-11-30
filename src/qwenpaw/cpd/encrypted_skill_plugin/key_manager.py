@@ -57,6 +57,12 @@ class EphemeralKeyManager:
     def is_loaded(self) -> bool:
         return self._dek is not None and time.monotonic() < self._expires_at
 
+    def peek_valid_dek(self) -> bytes | None:
+        """Synchronously return a copy of the cached DEK if still valid."""
+        if self._dek is not None and time.monotonic() < self._expires_at:
+            return bytes(self._dek)
+        return None
+
     async def get_dek(self) -> bytes:
         """Return a valid 32-byte DEK, refreshing from KMS when needed."""
         now = time.monotonic()

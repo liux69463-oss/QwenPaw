@@ -1,0 +1,763 @@
+{
+  "plugin_id": "corp-encrypted-skills",
+  "plugin_version": "2.0.0",
+  "packed_at": "2026-11-30T03:21:43.970981+00:00",
+  "vault_format_version": 2,
+  "kms_key_id": "kek-local-dev",
+  "has_mcp_config": false,
+  "packed_count": 75,
+  "skipped_count": 0,
+  "packed_skills": [
+    {
+      "skill_id": "sk_001",
+      "dir_name": "ab-test-analysis",
+      "display_name": "ab-test-analysis",
+      "doc_count": 2,
+      "script_count": 1,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_002",
+      "dir_name": "analysis-assumptions-log",
+      "display_name": "analysis-assumptions-log",
+      "doc_count": 2,
+      "script_count": 1,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_003",
+      "dir_name": "analysis-documentation",
+      "display_name": "analysis-documentation",
+      "doc_count": 2,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_004",
+      "dir_name": "analysis-planning",
+      "display_name": "analysis-planning",
+      "doc_count": 5,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_005",
+      "dir_name": "analysis-qa-checklist",
+      "display_name": "analysis-qa-checklist",
+      "doc_count": 3,
+      "script_count": 1,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_006",
+      "dir_name": "analysis-retrospective",
+      "display_name": "analysis-retrospective",
+      "doc_count": 4,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_007",
+      "dir_name": "analyze",
+      "display_name": "analyze",
+      "doc_count": 0,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_008",
+      "dir_name": "architecture-communicator",
+      "display_name": "architecture-communicator",
+      "doc_count": 8,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_009",
+      "dir_name": "architecture-health",
+      "display_name": "architecture-health",
+      "doc_count": 9,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_010",
+      "dir_name": "attach-db",
+      "display_name": "attach-db",
+      "doc_count": 0,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_011",
+      "dir_name": "beautiful-mermaid",
+      "display_name": "beautiful-mermaid",
+      "doc_count": 1,
+      "script_count": 0,
+      "asset_count": 2,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_012",
+      "dir_name": "browser-use",
+      "display_name": "browser-use",
+      "doc_count": 2,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_013",
+      "dir_name": "build-dashboard",
+      "display_name": "build-dashboard",
+      "doc_count": 0,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_014",
+      "dir_name": "business-metrics-calculator",
+      "display_name": "business-metrics-calculator",
+      "doc_count": 2,
+      "script_count": 1,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_015",
+      "dir_name": "c4model",
+      "display_name": "c4model",
+      "doc_count": 8,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_016",
+      "dir_name": "cohort-analysis",
+      "display_name": "cohort-analysis",
+      "doc_count": 5,
+      "script_count": 3,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_017",
+      "dir_name": "context-packager",
+      "display_name": "context-packager",
+      "doc_count": 3,
+      "script_count": 2,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_018",
+      "dir_name": "convert-file",
+      "display_name": "convert-file",
+      "doc_count": 0,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_019",
+      "dir_name": "create-viz",
+      "display_name": "create-viz",
+      "doc_count": 0,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_020",
+      "dir_name": "dashboard-specification",
+      "display_name": "dashboard-specification",
+      "doc_count": 3,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_021",
+      "dir_name": "data-catalog-entry",
+      "display_name": "data-catalog-entry",
+      "doc_count": 2,
+      "script_count": 1,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_022",
+      "dir_name": "data-context-extractor",
+      "display_name": "data-context-extractor",
+      "doc_count": 4,
+      "script_count": 1,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_023",
+      "dir_name": "data-narrative-builder",
+      "display_name": "data-narrative-builder",
+      "doc_count": 3,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_024",
+      "dir_name": "data-quality-audit",
+      "display_name": "data-quality-audit",
+      "doc_count": 4,
+      "script_count": 5,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_025",
+      "dir_name": "data-visualization",
+      "display_name": "data-visualization",
+      "doc_count": 0,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_026",
+      "dir_name": "dependency-impact-analyzer",
+      "display_name": "dependency-impact-analyzer",
+      "doc_count": 9,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_027",
+      "dir_name": "deployment-topology-analyzer",
+      "display_name": "deployment-topology-analyzer",
+      "doc_count": 8,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_028",
+      "dir_name": "docx",
+      "display_name": "Word 文档处理",
+      "doc_count": 2,
+      "script_count": 2,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_029",
+      "dir_name": "drawio",
+      "display_name": "drawio",
+      "doc_count": 7,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_030",
+      "dir_name": "drawio-skill",
+      "display_name": "drawio-skill",
+      "doc_count": 31,
+      "script_count": 46,
+      "asset_count": 1,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_031",
+      "dir_name": "duckdb-docs",
+      "display_name": "duckdb-docs",
+      "doc_count": 0,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_032",
+      "dir_name": "evolution-planner",
+      "display_name": "evolution-planner",
+      "doc_count": 9,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_033",
+      "dir_name": "excalidraw-diagram-skill",
+      "display_name": "excalidraw-diagram",
+      "doc_count": 4,
+      "script_count": 0,
+      "asset_count": 2,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_034",
+      "dir_name": "executive-summary-generator",
+      "display_name": "executive-summary-generator",
+      "doc_count": 3,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_035",
+      "dir_name": "explore",
+      "display_name": "explore",
+      "doc_count": 7,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_036",
+      "dir_name": "explore-data",
+      "display_name": "explore-data",
+      "doc_count": 0,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_037",
+      "dir_name": "flow-visualizer",
+      "display_name": "flow-visualizer",
+      "doc_count": 10,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_038",
+      "dir_name": "frontend-dev",
+      "display_name": "frontend-dev",
+      "doc_count": 12,
+      "script_count": 4,
+      "asset_count": 1,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_039",
+      "dir_name": "fullstack-dev",
+      "display_name": "fullstack-dev",
+      "doc_count": 9,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_040",
+      "dir_name": "funnel-analysis",
+      "display_name": "funnel-analysis",
+      "doc_count": 2,
+      "script_count": 1,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_041",
+      "dir_name": "graphviz",
+      "display_name": "graphviz",
+      "doc_count": 8,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_042",
+      "dir_name": "impact-quantification",
+      "display_name": "impact-quantification",
+      "doc_count": 4,
+      "script_count": 3,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_043",
+      "dir_name": "insight-synthesis",
+      "display_name": "insight-synthesis",
+      "doc_count": 3,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_044",
+      "dir_name": "install-duckdb",
+      "display_name": "install-duckdb",
+      "doc_count": 0,
+      "script_count": 0,
+      "asset_count": 1,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_045",
+      "dir_name": "legacy-system-visualizer",
+      "display_name": "legacy-system-visualizer",
+      "doc_count": 8,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_046",
+      "dir_name": "methodology-explainer",
+      "display_name": "methodology-explainer",
+      "doc_count": 4,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_047",
+      "dir_name": "metric-reconciliation",
+      "display_name": "metric-reconciliation",
+      "doc_count": 2,
+      "script_count": 1,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_048",
+      "dir_name": "pdf",
+      "display_name": "PDF 文档处理",
+      "doc_count": 3,
+      "script_count": 9,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_049",
+      "dir_name": "peer-review-template",
+      "display_name": "peer-review-template",
+      "doc_count": 5,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_050",
+      "dir_name": "pptx",
+      "display_name": "PPT 演示文稿",
+      "doc_count": 40,
+      "script_count": 15,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_051",
+      "dir_name": "programmatic-eda",
+      "display_name": "programmatic-eda",
+      "doc_count": 5,
+      "script_count": 5,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_052",
+      "dir_name": "progress-management-workbench-project-management",
+      "display_name": "project-management",
+      "doc_count": 1,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_053",
+      "dir_name": "query",
+      "display_name": "query",
+      "doc_count": 0,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_054",
+      "dir_name": "query-validation",
+      "display_name": "query-validation",
+      "doc_count": 4,
+      "script_count": 3,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_055",
+      "dir_name": "read-file",
+      "display_name": "read-file",
+      "doc_count": 0,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_056",
+      "dir_name": "read-memories",
+      "display_name": "read-memories",
+      "doc_count": 0,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_057",
+      "dir_name": "risk-quality-reviewer",
+      "display_name": "risk-quality-reviewer",
+      "doc_count": 10,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_058",
+      "dir_name": "root-cause-investigation",
+      "display_name": "root-cause-investigation",
+      "doc_count": 3,
+      "script_count": 1,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_059",
+      "dir_name": "s3-explore",
+      "display_name": "s3-explore",
+      "doc_count": 0,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_060",
+      "dir_name": "schema-mapper",
+      "display_name": "schema-mapper",
+      "doc_count": 2,
+      "script_count": 1,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_061",
+      "dir_name": "segmentation-analysis",
+      "display_name": "segmentation-analysis",
+      "doc_count": 2,
+      "script_count": 1,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_062",
+      "dir_name": "semantic-model-builder",
+      "display_name": "semantic-model-builder",
+      "doc_count": 6,
+      "script_count": 2,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_063",
+      "dir_name": "spatial",
+      "display_name": "spatial",
+      "doc_count": 2,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_064",
+      "dir_name": "sql-queries",
+      "display_name": "sql-queries",
+      "doc_count": 0,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_065",
+      "dir_name": "sql-to-business-logic",
+      "display_name": "sql-to-business-logic",
+      "doc_count": 2,
+      "script_count": 1,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_066",
+      "dir_name": "stakeholder-requirements-gathering",
+      "display_name": "stakeholder-requirements-gathering",
+      "doc_count": 5,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_067",
+      "dir_name": "statistical-analysis",
+      "display_name": "statistical-analysis",
+      "doc_count": 0,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_068",
+      "dir_name": "system-modeler",
+      "display_name": "system-modeler",
+      "doc_count": 9,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_069",
+      "dir_name": "technical-to-business-translator",
+      "display_name": "technical-to-business-translator",
+      "doc_count": 4,
+      "script_count": 2,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_070",
+      "dir_name": "time-series-analysis",
+      "display_name": "time-series-analysis",
+      "doc_count": 2,
+      "script_count": 1,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_071",
+      "dir_name": "user-research-toolkit-user-research",
+      "display_name": "user-research",
+      "doc_count": 0,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_072",
+      "dir_name": "validate-data",
+      "display_name": "validate-data",
+      "doc_count": 0,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_073",
+      "dir_name": "visualization-builder",
+      "display_name": "visualization-builder",
+      "doc_count": 3,
+      "script_count": 1,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_074",
+      "dir_name": "write-query",
+      "display_name": "write-query",
+      "doc_count": 0,
+      "script_count": 0,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    },
+    {
+      "skill_id": "sk_075",
+      "dir_name": "xlsx",
+      "display_name": "Excel 表格处理",
+      "doc_count": 40,
+      "script_count": 12,
+      "asset_count": 0,
+      "ignored_count": 0,
+      "warnings": []
+    }
+  ],
+  "skipped_dirs": []
+}
