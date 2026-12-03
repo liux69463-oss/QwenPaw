@@ -39,9 +39,9 @@
 
 | AC 编号 | 验收项 | 当前结论 | 对应测试用例与验证证据 |
 |---|---|---|---|
-| **AC-1** | 粘性机制彻底下线（移除 `SessionActiveSkillStore` 与尾部重注） | **已通过** | 已物理移除 `session_store.py` 与 `test_sticky_system_prompt.py`；`TC-02`、`TC-12` 实测激活多个 Skill 后 `build_system_prompt()` 字节完全不变，磁盘零 `session_active_skills.json` 生成。 |
-| **AC-2** | 分级注入（`==1` 挂 `UserMsg` 密封块，`>1` 走懒加载）与前端无痕 | **已通过** | `DIRECT_INJECT_SKILL_THRESHOLD == 1`；`TC-02` 与 `test_encrypted_suite_adaptation.py` 实测单成员套件追加密封 `<skill>` 块至 `UserMsg` 且 `agentscope_msg_to_message` 依赖 `QWENPAW_USER_CONTENT_KEY` 仅展示用户原文；`>1` 套件挂入 `<selected-native-suites>` 且不预解密正文。 |
-| **AC-3** | 未超压跨轮 Working Set 原位字节一致保活（突破 `LRU=2` 限制） | **已通过** | `TC-03` 实测同轮包含 `UserMsg` 直注 + `_internal_find_skill` 批量 3 个 Skill + `_internal_read_skill_asset` 读取 `doc` 附件，经 `SafeJSONSession` 保存并在下轮 `SessionRehydrateHook` 重水化后，3 类静态资产 100% 字节一致恢复，且 `EphemeralKeyManager` 单飞锁仅触发 1 次 KMS 请求。 |
+| **AC-1** | 粘性机制彻底下线（移除 `SessionActiveSkillStore` 与尾部重注） | **已通过** | 已移除 `src/qwenpaw/cpd/encrypted_skill_plugin/` 整个冗余模块（含 `session_store.py`）与 `test_sticky_system_prompt.py`，独立插件 `plugins/general/encrypted-skill-plugin/main.py` `TC-02`、`TC-12` 实测激活多个 Skill 后 `_build_system_prompt()` 字节完全不变，磁盘零 `session_active_skills.json` 生成。 |
+| **AC-2** | 分级注入（`==1` 挂 `UserMsg` 密封块，`>1` 走懒加载）与前端无痕 | **已通过** | `DIRECT_INJECT_SKILL_THRESHOLD == 1`；`TC-02` 与 `test_plugin_loader_integration.py` 实测单成员套件追加密封 `<skill>` 块至 `UserMsg` 且 `agentscope_msg_to_message` 依赖 `QWENPAW_USER_CONTENT_KEY` 仅展示用户原文；`>1` 套件挂入 `<selected-native-suites>` 且不预解密正文。 |
+| **AC-3** | 未超压跨轮 Working Set 原位字节一致保活（突破 `LRU=2` 限制） | **已通过** | `TC-03` 实测同轮包含 `UserMsg` 直注 + `_internal_find_skill` 批量 3 个 Skill + `_internal_read_skill_asset` 读取 `doc` 附件，经 `SafeJSONSession` 保存并在下轮 `SessionRehydrateHook` 重水化后，3 类静态资产 100% 字节一致恢复，且 KMS 刷新锁仅触发 1 次 HTTP `/unwrap` 请求。 |
 | **AC-4** | 全盘持久化介质（Session JSON / SQLite / FTS5 / JSONL / 缓存）零机密正文 | **已通过** | `TC-01`、`TC-03`、`TC-04`、`TC-05`、`TC-07`、`TC-11` 全盘扫描 `sessions/*.json`、`history.db`（`conversation_history` + `conversation_history_fts`）、`dialog/*.jsonl` 与 `tool_results/`：静态资产均存为 `qpseal:v1:enc_skill:` 信封 + `[sealed-working-set]` / `[sealed: <public_hint>]`，脚本输出存为 `[internal context omitted]`，机密正文与 `sk_xxx` 零残留。 |
 | **AC-5** | Scroll 80% 压力折叠、折叠态不逆转与 `ContinuationSummary` 防固化 | **已通过** | `TC-04` 实测超过 5 个受保护近期工具结果且超 80% 阈值时，旧加密 `ToolResultBlock` 被折叠为 `[scroll folded]` 并在跨轮重载后维持折叠态不逆转；`TC-05` 实测轮次驱逐生成 `ContinuationSummary` 时模型仅接收 `public_hint`，零内部红线固化。 |
 | **AC-6** | `recall_history`（`recall_tool` / `expand` / `search` 含分页）鉴权恢复与污点传播 | **已通过** | `TC-06` 实测 `recall_tool`、`expand`、英文 FTS5 `search`、中文 CJK `LIKE` `search` 四种路径均原位替换为完整明文且不重复残留存根；`TC-07` 实测小 `max_bytes` 跨页 `cursor -> next_cursor` 切片无损拼接，且新 `ToolResultBlock` 自动携带 `_qp_no_persist=True` 与 `recall_segment` 信封，落盘再次脱水。 |
@@ -67,5 +67,5 @@
 | 事项 | 说明 | 责任人 | 门禁节点 |
 |---|---|---|---|
 | 补录具体审批人姓名与审批方式 | 需在 PR 描述团队检查块与本文件第 2 节填入三人之一具体姓名（杨严兵 / 焦笑 / 杨洋）及审批方式（口头/文字/邮件） | liuxin | 提 PR 前 |
-| 编码实现与测试回填 | 已完成核心通用插槽与 CPD/独立插件改造，执行 `TC-01`～`TC-12` 及核心回归集共 1,445 项通过并回填文档 | AI / liuxin | **已完成（`2026-12-02`）** |
+| 编码实现与测试回填 | 已完成核心通用插槽与独立插件改造，并移除冗余 `cpd/encrypted_skill_plugin/`；直测独立插件 `TC-01`～`TC-12` 及关联回归 149 项全绿并回填文档 | AI / liuxin | **已完成（`2026-12-03`）** |
 | 提交前独立检视 | 已按 `rules/pre-commit-independent-review.md` 完成核心/插件双路独立初检及修复后复检，检视 2 严重+12 一般+6 建议全部关闭，报告见 [review_encrypted_skill_scroll.md](file:///Users/liuxin/Documents/GitHub/QwenPaw_2.3.0/pal_sdd/feat_encrypted_skill_scroll/review_encrypted_skill_scroll.md) | 独立检视 Subagent | **已完成（`2026-12-02`）** |

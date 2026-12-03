@@ -2,7 +2,7 @@
 
 > **对应 PRD**：[prd_encrypted_skill_scroll.md](file:///Users/liuxin/Documents/GitHub/QwenPaw_2.3.0/pal_sdd/feat_encrypted_skill_scroll/prd_encrypted_skill_scroll.md)
 > **对应设计**：[design_encrypted_skill_scroll.md](file:///Users/liuxin/Documents/GitHub/QwenPaw_2.3.0/pal_sdd/feat_encrypted_skill_scroll/design_encrypted_skill_scroll.md)
-> **当前阶段**：已完成编码实现与全量测试执行（12/12 专项用例通过，1,433 项核心/插件回归通过）
+> **当前阶段**：已完成编码实现、`src/qwenpaw/cpd/encrypted_skill_plugin/` 架构收敛清理及全量测试复验（12/12 专项直测独立插件 `plugins/general/encrypted-skill-plugin/main.py` 全部通过，关联回归 149/149 通过）
 
 ---
 
@@ -93,6 +93,19 @@
        -v --tb=short
      # 结果：166 passed in 6.56s（含中文紧邻 sk_xxx 剥离、segments: [] fail-closed、截断长度 surviving_len 回归）
      ```
-  6. **AST 语法、79 字符行宽、行尾空白、调试残留与 `check_plugin` 扫描（修复后终验）**：
-     - 检查范围：本次修改与新增的全部 19 个源码与测试文件
-     - 结果：`long_lines=0`、`trailing_ws=0`、`debug_hits=0`（零 `print`/`breakpoint` 残留）、`check_plugin_ok=True`
+  7. **移除 `src/qwenpaw/cpd/encrypted_skill_plugin/` 后独立插件 `main.py` 全链路终验（`2026-12-03`）**：
+     - 说明：因后续 KMS 服务与资产加密统一由独立 KMS 服务承载，已删除 `src/qwenpaw/cpd/encrypted_skill_plugin/` 及 4 个旧 CPD 单测文件，`tests/unit/test_encrypted_skill_scroll.py`（`TC-01`～`TC-12`）重构为直接测试可安装独立插件 [main.py](file:///Users/liuxin/Documents/GitHub/QwenPaw_2.3.0/plugins/general/encrypted-skill-plugin/main.py)。
+     ```bash
+     .venv/bin/pytest \
+       tests/unit/test_encrypted_skill_scroll.py \
+       tests/unit/test_core_hidden_ephemeral_slots.py \
+       tests/unit/test_plugin_loader_integration.py \
+       tests/unit/test_scroll_no_persist_sanitize.py \
+       tests/unit/agents/context/test_serialize.py \
+       tests/unit/agents/context/test_recall_tool.py \
+       tests/unit/runtime/test_cron_cancel_history.py \
+       -v --tb=short
+     # 结果：149 passed in 5.36s（TC-01..TC-12 12/12 全绿 + 核心/插件回归全绿）
+     ```
+     - 跨仓残余引用检查：`grep -rn --exclude-dir=__pycache__ "cpd\.encrypted_skill_plugin" src/ tests/ plugins/ scripts/`（0 命中）
+     - 静态检查（全部 14 个活跃改动/新增 Python 文件）：`long_lines=0`、`trailing_ws=0`、`debug_hits=0`、`check_plugin_ok=True`

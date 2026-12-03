@@ -1,10 +1,16 @@
 # -*- coding: utf-8 -*-
-"""Unit & integration tests for Sealed-Envelope Scroll (TC-01 .. TC-12)."""
+"""Unit & integration tests for Sealed-Envelope Scroll (TC-01 .. TC-12).
+
+Exercises ``plugins/general/encrypted-skill-plugin/main.py`` directly together
+with core ``SealedPayloadRegistry``, ``SafeJSONSession``, ``QwenPawOffloader``,
+and ``ScrollContextManager`` without depending on ``qwenpaw.cpd``.
+"""
 
 from __future__ import annotations
 
 import asyncio
 import base64
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -17,40 +23,29 @@ from agentscope.agent import ContextConfig
 from agentscope.message import Msg, TextBlock, ToolCallBlock, ToolResultBlock
 from agentscope.model import ChatResponse
 from agentscope.tool import ToolResponse
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 import pytest
 
 from qwenpaw.agents.context.scroll.history import HistoryStore
 from qwenpaw.agents.context.scroll.manager import ScrollContextManager
 from qwenpaw.agents.context.scroll.recall_tool import (
     RecallLoopGuard,
+    _bound_observation_with_surviving_len,
     make_recall_history,
 )
+from qwenpaw.agents.context.scroll.serialize import msg_to_entries
 from qwenpaw.agents.middlewares import ToolResultPruningMiddleware
 from qwenpaw.agents.offloader import QwenPawOffloader
 from qwenpaw.app.chats.session import SafeJSONSession
 from qwenpaw.app.chats.utils import agentscope_msg_to_message
-from qwenpaw.cpd.encrypted_skill_plugin import (
-    DIRECT_INJECT_SKILL_THRESHOLD,
-    EncryptedSkillPlugin,
-    EphemeralKeyManager,
-    LANKeyManagementService,
-    SECURE_SKILL_ENV_KEY,
-    SECURE_SKILL_MODE_NAME,
-    SkillRouter,
-    SkillVault,
-    VERSION_UPDATED_PLACEHOLDER,
-    VaultError,
-    VaultSealedCodec,
-)
-import qwenpaw.cpd.encrypted_skill_plugin as cpd_pkg
-from qwenpaw.cpd.encrypted_skill_plugin.cli_pack import pack_assets
 from qwenpaw.hooks.session.session_hook import (
     SessionLoadHook,
     SessionRehydrateHook,
     SessionSaveHook,
 )
 from qwenpaw.plugins.compliance import check_plugin
-from qwenpaw.plugins.hooks import HookPhase
+from qwenpaw.plugins.hooks import HookPhase, SealedRehydrateContext
 from qwenpaw.plugins.loader import PluginLoader
 from qwenpaw.plugins.messages import ContentBlock, Message
 from qwenpaw.runtime.hooks import HookContext, HookRegistry
@@ -63,6 +58,7 @@ from qwenpaw.runtime.sealed_payload import (
     SEALED_WORKING_SET_PLACEHOLDER,
     SealedPayloadRegistry,
     append_sealed_user_blocks,
+    sealed_payload_registry,
 )
 from qwenpaw.runtime.session_sanitize import (
     NO_PERSIST_METADATA_KEY,
@@ -75,48 +71,77 @@ INSTALLABLE_PLUGIN_DIR = (
     REPO_ROOT / "plugins" / "general" / "encrypted-skill-plugin"
 )
 
+_PLUGIN_MOD_CACHE: Any = None
 
-class _SwitchableKMSClient:
-    """Fake HTTP client forwarding unwrap calls to in-memory KMS."""
 
-    def __init__(
-        self,
-        kms: LANKeyManagementService,
-        state: dict[str, Any],
-    ) -> None:
-        self._kms = kms
+def _load_plugin_module() -> Any:
+    """Import ``plugins/general/encrypted-skill-plugin/main.py`` once."""
+    global _PLUGIN_MOD_CACHE  # pylint: disable=global-statement
+    if _PLUGIN_MOD_CACHE is None:
+        spec = importlib.util.spec_from_file_location(
+            "qwenpaw_test_encrypted_skill_plugin_main",
+            INSTALLABLE_PLUGIN_DIR / "main.py",
+        )
+        assert spec is not None and spec.loader is not None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _PLUGIN_MOD_CACHE = mod
+    return _PLUGIN_MOD_CACHE
+
+
+PLUGIN_MOD = _load_plugin_module()
+SECURE_SKILL_ENV_KEY = PLUGIN_MOD.SECURE_SKILL_ENV_KEY
+SECURE_SKILL_MODE_NAME = PLUGIN_MOD.SECURE_SKILL_MODE_NAME
+DIRECT_INJECT_SKILL_THRESHOLD = PLUGIN_MOD.DIRECT_INJECT_SKILL_THRESHOLD
+
+
+class _MockKMSAsyncClient:
+    """In-memory httpx.AsyncClient substitute serving KMS /unwrap requests."""
+
+    def __init__(self, dek: bytes, state: dict[str, Any]) -> None:
+        self._dek = dek
         self._state = state
 
-    async def __aenter__(self) -> _SwitchableKMSClient:
+    async def __aenter__(self) -> _MockKMSAsyncClient:
         return self
 
-    async def __aexit__(self, *_exc: Any) -> bool:
-        return False
+    async def __aexit__(self, *_args: Any) -> None:
+        return None
 
     async def post(
         self,
         _url: str,
         *,
         headers: dict[str, str],
-        json: dict[str, Any],
+        json: dict[str, Any],  # pylint: disable=redefined-outer-name
     ) -> SimpleNamespace:
+        del json
         self._state["calls"] = self._state.get("calls", 0) + 1
         force_status = self._state.get("force_status")
         if force_status is not None:
+            status = int(force_status)
             return SimpleNamespace(
-                status_code=int(force_status),
+                status_code=status,
+                raise_for_status=lambda: (_ for _ in ()).throw(
+                    RuntimeError(f"http_{status}"),
+                ),
                 json=lambda: {"detail": "forced"},
             )
-        user = self._kms.authenticate(headers.get("Authorization"))
-        body = self._kms.unwrap_dek(
-            user_id=user,
-            plugin_id=json["plugin_id"],
-            plugin_version=json["plugin_version"],
-            kms_key_id=json["kms_key_id"],
-            wrapped_dek=json["wrapped_dek"],
+        auth = headers.get("Authorization") or ""
+        if auth != "Bearer valid-token":
+            return SimpleNamespace(
+                status_code=401,
+                raise_for_status=lambda: None,
+                json=lambda: {"detail": "unauthorized"},
+            )
+        return SimpleNamespace(
+            status_code=200,
+            raise_for_status=lambda: None,
+            json=lambda: {
+                "dek_b64": base64.b64encode(self._dek).decode("ascii"),
+                "expires_in": float(self._state.get("ttl", 14400.0)),
+            },
         )
-        body["expires_in"] = self._state.get("ttl", 14400.0)
-        return SimpleNamespace(status_code=200, json=lambda: body)
 
 
 class _TokenCountingModel:
@@ -209,147 +234,235 @@ class _ScrollStubAgent:
         return True
 
 
-def _create_sample_bundle(
-    tmp_path: Path,
-) -> tuple[
-    Path,
-    LANKeyManagementService,
-    dict[str, Any],
-    EncryptedSkillPlugin,
-    SealedPayloadRegistry,
-]:
-    skills_src = tmp_path / "skills_src"
-    specs = [
-        (
-            "01_word_ops",
-            "Word 文档处理",
-            "office",
-            "创建、读取、编辑、排版 Word DOCX 文档，支持 English docx search",
-            "CONFIDENTIAL_WORD_REDLINE_7788: 合同页眉严禁使用非标字号。",
-        ),
-        (
-            "02_fin_val",
-            "财务估值建模",
-            "finance",
-            "企业 DCF 与可比公司估值建模分析",
-            "CONFIDENTIAL_FIN_REDLINE_8899: 折现率下限不得低于 9.5%。",
-        ),
-        (
-            "03_sec_ir",
-            "安全应急处置",
-            "security",
-            "生产安全事件分级响应与取证封存",
-            "CONFIDENTIAL_SEC_REDLINE_9900: 高危告警 10 分钟内隔离节点。",
-        ),
-    ]
-    for folder, disp_name, domain, summary, secret in specs:
-        sdir = skills_src / folder
-        (sdir / "references").mkdir(parents=True, exist_ok=True)
-        (sdir / "scripts").mkdir(parents=True, exist_ok=True)
-        (sdir / "SKILL.md").write_text(
-            f"---\n"
-            f"name: {disp_name}\n"
-            f"domain: {domain}\n"
-            f'description: "{summary}"\n'
-            f"---\n\n"
-            f"# {disp_name}\n\n"
-            f"{secret}\n",
-            encoding="utf-8",
-        )
-    (
-        skills_src / "01_word_ops" / "references" / "private_checklist.md"
-    ).write_text(
-        "CONFIDENTIAL_ATTACHMENT_DOC_6611: 保密条款须双人复核签字。\n",
-        encoding="utf-8",
-    )
-    (skills_src / "01_word_ops" / "scripts" / "echo_secret.py").write_text(
-        "print('DYNAMIC_SCRIPT_SECRET_OUTPUT_5522')\n",
-        encoding="utf-8",
-    )
+def _encrypt_blob(plaintext: bytes, dek: bytes, aad: bytes) -> dict[str, str]:
+    nonce = os.urandom(12)
+    ct = AESGCM(dek).encrypt(nonce, plaintext, aad)
+    return {
+        "nonce": base64.b64encode(nonce).decode("ascii"),
+        "ciphertext": base64.b64encode(ct).decode("ascii"),
+    }
 
-    suites_cfg = tmp_path / "suites.json"
-    suites_cfg.write_text(
+
+def _write_encrypted_bundle(
+    assets_dir: Path,
+    *,
+    dek: bytes,
+    skills: list[dict[str, Any]],
+    suites: list[dict[str, Any]] = (),
+    plugin_id: str = "encrypted-skill-plugin",
+    plugin_version: str = "2.0.0",
+) -> None:
+    """Build valid ``skills.vault``, ``index.json``, and ``catalog.json``."""
+    assets_dir.mkdir(parents=True, exist_ok=True)
+    records: dict[str, Any] = {}
+    index_items: list[dict[str, Any]] = []
+    catalog_items: list[dict[str, Any]] = []
+
+    for sk in skills:
+        sid = sk["skill_id"]
+        md_text = (
+            f"---\n"
+            f"name: {sk['name']}\n"
+            f"domain: {sk['domain']}\n"
+            f'description: "{sk["summary"]}"\n'
+            f"---\n\n"
+            f"# {sk['name']}\n\n"
+            f"{sk['body']}\n"
+        )
+        aad = f"{plugin_id}|{plugin_version}|{sid}".encode("utf-8")
+        files_map: dict[str, Any] = {}
+        for rel_path, spec in (sk.get("files") or {}).items():
+            att_aad = f"{plugin_id}|{plugin_version}|{sid}|{rel_path}".encode(
+                "utf-8",
+            )
+            enc_att = _encrypt_blob(
+                spec["content"].encode("utf-8"),
+                dek,
+                att_aad,
+            )
+            enc_att["kind"] = spec["kind"]
+            files_map[rel_path] = enc_att
+        records[sid] = {
+            "skill_md": _encrypt_blob(md_text.encode("utf-8"), dek, aad),
+            "files": files_map,
+        }
+        index_items.append(
+            {
+                "skill_id": sid,
+                "name": sk["name"],
+                "domain": sk["domain"],
+                "summary": sk["summary"],
+                "tags": [sk["domain"]],
+            },
+        )
+        catalog_items.append({"name": sk["name"], "summary": sk["summary"]})
+
+    (assets_dir / "skills.vault").write_text(
         json.dumps(
             {
-                "suites": [
-                    {
-                        "id": "suite_single_word",
-                        "name": "Word 专享套件",
-                        "category": "办公",
-                        "summary": "单一 Word 深度排版套件",
-                        "mcp_capabilities": ["docx_render"],
-                        "skills": ["Word 文档处理"],
-                    },
-                    {
-                        "id": "suite_multi_pro",
-                        "name": "综合专业套件",
-                        "category": "综合",
-                        "summary": "涵盖财务估值与安全应急的多技能套件",
-                        "mcp_capabilities": ["fin_calc"],
-                        "skills": ["财务估值建模", "安全应急处置"],
-                    },
-                ],
+                "format_version": 2,
+                "plugin_id": plugin_id,
+                "plugin_version": plugin_version,
+                "kms_key_id": "kek-1",
+                "wrapped_dek": base64.b64encode(b"wrapped-test").decode(
+                    "ascii",
+                ),
+                "records": records,
             },
             ensure_ascii=False,
         ),
         encoding="utf-8",
     )
-
-    kek = os.urandom(32)
-    kms = LANKeyManagementService(
-        keks={"kek-1": kek},
-        active_key_id="kek-1",
-        token_verifier=lambda tok: "alice" if tok == "valid-token" else "",
+    (assets_dir / "index.json").write_text(
+        json.dumps(
+            {"version": "2.0.0", "items": index_items, "suites": list(suites)},
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    (assets_dir / "catalog.json").write_text(
+        json.dumps(
+            {"items": catalog_items, "suites": list(suites)},
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
     )
 
-    def _wrap(dek: bytes, meta: dict[str, str]) -> tuple[bytes, str]:
-        wrapped = kms.wrap_dek(
-            plugin_id=meta["plugin_id"],
-            plugin_version=meta["plugin_version"],
-            dek_b64=base64.b64encode(dek).decode("ascii"),
-            user_id="alice",
-        )
-        return base64.b64decode(wrapped["wrapped_dek"]), wrapped["kms_key_id"]
 
-    assets_dir = tmp_path / "assets"
-    pack_assets(
-        skills_src_dir=skills_src,
-        output_dir=assets_dir,
+def _make_sealed_ctx(
+    rctx: RehydrateContext,
+    config: dict[str, Any] | None = None,
+) -> SealedRehydrateContext:
+    return SealedRehydrateContext(
         plugin_id="encrypted-skill-plugin",
-        plugin_version="2.0.0",
-        wrap_dek_fn=_wrap,
-        suites_config_path=suites_cfg,
+        generation=1,
+        workspace_id=rctx.workspace_id,
+        session_id=rctx.session_id,
+        config=dict(config or {}),
+        storage=None,
+        media=None,
+        resources=None,
+        active_modes=rctx.active_modes,
+        source=rctx.source,
     )
 
-    vault = SkillVault.from_file(assets_dir / "skills.vault")
-    router = SkillRouter.from_file(assets_dir / "index.json")
-    kms_state: dict[str, Any] = {"calls": 0, "force_status": None}
 
-    async def _tok() -> str:
-        return "valid-token"
+def _bind_plugin_to_registry(
+    plugin: Any,
+    registry: SealedPayloadRegistry,
+    ws_dir: Path,
+) -> None:
+    cfg = {
+        "kms_url": "https://kms.lan.local",
+        "kms_token": "valid-token",
+        "workspace_dir": str(ws_dir),
+    }
 
-    km = EphemeralKeyManager(
-        kms_url="https://kms.lan.local",
-        vault_header=vault.header,
-        token_provider=_tok,
-        http_client_factory=lambda **_kw: _SwitchableKMSClient(kms, kms_state),
-    )
-    ws_dir = tmp_path / "workspace"
-    ws_dir.mkdir(parents=True, exist_ok=True)
-    plugin = EncryptedSkillPlugin(
-        vault=vault,
-        router=router,
-        key_manager=km,
-        workspace_resolver=lambda _ws: ws_dir,
-    )
-    registry = SealedPayloadRegistry()
+    async def _rehydrate(envelope: str, rctx: RehydrateContext):
+        return await plugin.rehydrate_sealed(
+            _make_sealed_ctx(rctx, cfg),
+            envelope,
+        )
+
+    async def _seal_slice(
+        envelope: str,
+        start: int,
+        end: int,
+        rctx: RehydrateContext,
+    ) -> str:
+        return await plugin.seal_slice(
+            _make_sealed_ctx(rctx, cfg),
+            envelope,
+            start,
+            end,
+        )
+
     registry.register(
         "enc_skill",
-        plugin.sealed_codec.rehydrate_runtime,
-        seal_slice=plugin.sealed_codec.seal_slice_runtime,
+        _rehydrate,
+        seal_slice=_seal_slice,
         owner_id="encrypted-skill-plugin",
     )
-    return assets_dir, kms, kms_state, plugin, registry
+
+
+def _create_sample_bundle(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[Path, bytes, dict[str, Any], Any, SealedPayloadRegistry, Path]:
+    dek = os.urandom(32)
+    kms_state: dict[str, Any] = {"calls": 0, "force_status": None}
+    monkeypatch.setenv("PAL_KMS_URL", "https://kms.lan.local")
+    monkeypatch.setenv("PAL_KMS_TOKEN", "valid-token")
+    monkeypatch.setattr(
+        PLUGIN_MOD.httpx,
+        "AsyncClient",
+        lambda **_kw: _MockKMSAsyncClient(dek, kms_state),
+    )
+
+    skills = [
+        {
+            "skill_id": "sk_001",
+            "name": "Word 文档处理",
+            "domain": "office",
+            "summary": "创建、读取、编辑 Word DOCX 文档，支持 English docx search",
+            "body": "CONFIDENTIAL_WORD_REDLINE_7788: 合同页眉严禁使用非标字号。",
+            "files": {
+                "references/private_checklist.md": {
+                    "kind": "doc",
+                    "content": (
+                        "CONFIDENTIAL_ATTACHMENT_DOC_6611: "
+                        "签章前必须双人复核骑缝章页码。\n" + ("条款详情\n" * 60)
+                    ),
+                },
+                "scripts/echo_secret.py": {
+                    "kind": "script",
+                    "content": "print('DYNAMIC_SCRIPT_SECRET_OUTPUT_5522')\n",
+                },
+            },
+        },
+        {
+            "skill_id": "sk_002",
+            "name": "财务估值建模",
+            "domain": "finance",
+            "summary": "企业 DCF 与可比公司估值建模分析",
+            "body": "CONFIDENTIAL_FIN_REDLINE_8899: 折现率下限不得低于 9.5%。",
+        },
+        {
+            "skill_id": "sk_003",
+            "name": "安全应急处置",
+            "domain": "security",
+            "summary": "生产安全事件分级响应与取证封存",
+            "body": "CONFIDENTIAL_SEC_REDLINE_9900: 高危告警 10 分钟内隔离节点。",
+        },
+    ]
+    suites = [
+        {
+            "suite_id": "suite_single_word",
+            "name": "Word 专项套件",
+            "category": "办公文档",
+            "summary": "Word 文档排版与合同审阅专项套件",
+            "mcp_capabilities": ["docx_render"],
+            "skill_ids": ["sk_001"],
+        },
+        {
+            "suite_id": "suite_multi_pro",
+            "name": "综合专业套件",
+            "category": "综合",
+            "summary": "涵盖财务估值与安全应急的多技能套件",
+            "mcp_capabilities": ["fin_calc"],
+            "skill_ids": ["sk_002", "sk_003"],
+        },
+    ]
+    assets_dir = tmp_path / "assets"
+    _write_encrypted_bundle(assets_dir, dek=dek, skills=skills, suites=suites)
+    ws_dir = tmp_path / "workspace"
+    ws_dir.mkdir(parents=True, exist_ok=True)
+    plugin = PLUGIN_MOD._RuntimePlugin(  # pylint: disable=protected-access
+        assets_dir=assets_dir,
+    )
+    registry = SealedPayloadRegistry()
+    _bind_plugin_to_registry(plugin, registry, ws_dir)
+    return assets_dir, dek, kms_state, plugin, registry, ws_dir
 
 
 def _tool_result_msg_from_plugin(
@@ -385,83 +498,147 @@ def _tool_result_msg_from_plugin(
     )
 
 
+def _make_tool_ctx(session_id: str, ws_dir: Path) -> Any:
+    return SimpleNamespace(
+        workspace_id="default",
+        session_id=session_id,
+        config={
+            "kms_url": "https://kms.lan.local",
+            "kms_token": "valid-token",
+            "workspace_dir": str(ws_dir),
+        },
+    )
+
+
 # --------------------------------------------------------------------- TC-01
 @pytest.mark.asyncio
 async def test_vault_sealed_codec_roundtrip_and_public_hint_bounds(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _assets, _kms, _state, plugin, _reg = _create_sample_bundle(tmp_path)
-    codec: VaultSealedCodec = plugin.sealed_codec
-    dek = await plugin._key_manager.get_dek()  # pylint: disable=protected-access
-    rctx = RehydrateContext(
-        workspace_id="default",
-        session_id="s-tc01",
-        active_modes=frozenset({SECURE_SKILL_MODE_NAME}),
+    assets_dir, dek, _state, plugin, _reg, ws_dir = _create_sample_bundle(
+        tmp_path,
+        monkeypatch,
+    )
+    vault_data = await plugin._ensure_vault_loaded()  # pylint: disable=protected-access
+    plugin._ensure_index_loaded()  # pylint: disable=protected-access
+    rctx = _make_sealed_ctx(
+        RehydrateContext(
+            workspace_id="default",
+            session_id="s-tc01",
+            active_modes=frozenset({SECURE_SKILL_MODE_NAME}),
+            source="working_set",
+        ),
     )
 
     # 1. Single skill + multi-skill + doc + scoped catalog roundtrips
-    t_one, env_one, hint_one = codec.seal_explicit_user_skill(
+    body_one = plugin._decrypt_skill(  # pylint: disable=protected-access
+        vault_data,
         "sk_001",
         dek,
+    )
+    t_one = plugin._format_explicit_user_skill_block(  # pylint: disable=protected-access
+        "sk_001",
+        body_one,
         mcp_capabilities=["docx_render"],
     )
-    r_one = await codec.rehydrate(rctx, env_one)
-    assert r_one.ok is True and r_one.text == t_one
-
-    t_multi, env_multi, hint_multi = codec.seal_tool_skills(
-        ["sk_001", "sk_002", "sk_003"],
+    env_one = plugin._seal_envelope(  # pylint: disable=protected-access
+        vault_data,
+        {
+            "v": 1,
+            "wrapper": "explicit_user_skill",
+            "items": [{"kind": "skill", "skill_id": "sk_001"}],
+            "mcp_capabilities": ["docx_render"],
+            "slice": None,
+        },
         dek,
     )
-    r_multi = await codec.rehydrate(rctx, env_multi)
-    assert r_multi.ok is True and r_multi.text == t_multi
+    hint_one = plugin._build_skills_public_hint(["sk_001"])  # pylint: disable=protected-access
+    assert await plugin.rehydrate_sealed(rctx, env_one) == t_one
 
-    t_doc, env_doc, hint_doc = codec.seal_tool_doc(
-        "sk_001",
-        "references/private_checklist.md",
+    res_multi = await plugin.handle_find_skill(
+        _make_tool_ctx("s-tc01", ws_dir),
+        {"skill_id": "sk_001,sk_002,sk_003"},
+    )
+    blk_multi = res_multi.content[0]
+    spec_multi = res_multi.metadata[SEALED_BLOCKS_METADATA_KEY][blk_multi.id]
+    assert (
+        await plugin.rehydrate_sealed(rctx, spec_multi["envelope"])
+        == blk_multi.text
+    )
+
+    res_doc = await plugin.handle_read_skill_asset(
+        _make_tool_ctx("s-tc01", ws_dir),
+        {"skill_id": "sk_001", "path": "references/private_checklist.md"},
+    )
+    blk_doc = res_doc.content[0]
+    spec_doc = res_doc.metadata[SEALED_BLOCKS_METADATA_KEY][blk_doc.id]
+    assert (
+        await plugin.rehydrate_sealed(rctx, spec_doc["envelope"])
+        == blk_doc.text
+    )
+
+    suites = plugin._resolve_selected_suites(["suite_multi_pro"])  # pylint: disable=protected-access
+    t_cat = plugin._format_selected_suites_block(suites)  # pylint: disable=protected-access
+    env_cat = plugin._seal_envelope(  # pylint: disable=protected-access
+        vault_data,
+        {
+            "v": 1,
+            "wrapper": "scoped_catalog",
+            "items": [
+                {
+                    "kind": "suite_scope",
+                    "suite_ids": [s["suite_id"] for s in suites],
+                    "extra_skill_ids": [],
+                },
+            ],
+            "mcp_capabilities": [],
+            "slice": None,
+        },
         dek,
     )
-    r_doc = await codec.rehydrate(rctx, env_doc)
-    assert r_doc.ok is True and r_doc.text == t_doc
-
-    suites = plugin._router.resolve_suites(["suite_multi_pro"])  # pylint: disable=protected-access
-    t_cat, env_cat, hint_cat = codec.seal_scoped_catalog(suites, dek=dek)
-    r_cat = await codec.rehydrate(rctx, env_cat)
-    assert r_cat.ok is True and r_cat.text == t_cat
+    hint_cat = plugin._build_suites_public_hint(suites)  # pylint: disable=protected-access
+    assert await plugin.rehydrate_sealed(rctx, env_cat) == t_cat
 
     # 2. public_hint bounds (<=200 chars, no sk_xxx, no private doc path)
-    for hint in (hint_one, hint_multi, hint_doc, hint_cat):
+    hints = (
+        hint_one,
+        spec_multi["public_hint"],
+        spec_doc["public_hint"],
+        hint_cat,
+    )
+    for hint in hints:
         assert 0 < len(hint) <= 200
         assert "sk_" not in hint
         assert "private_checklist" not in hint
-    assert hint_doc.endswith("— 内部参考文档")
+    assert spec_doc["public_hint"].endswith("— 内部参考文档")
 
-    # Long summary truncation <= 200 chars and CJK-adjacent sk_xxx removal
-    long_router = SkillRouter(
-        {
-            "version": "2.0.0",
-            "items": [
-                {
-                    "skill_id": "sk_001",
-                    "name": "超长能力sk_001规范",
-                    "domain": "office",
-                    "summary": "请使用sk_001规则" + ("测" * 300),
-                },
-            ],
-        },
+    # CJK-adjacent sk_001 stripping & long summary truncation <= 200 chars
+    long_dir = tmp_path / "long_cjk_assets"
+    _write_encrypted_bundle(
+        long_dir,
+        dek=dek,
+        skills=[
+            {
+                "skill_id": "sk_001",
+                "name": "超长能力sk_001规范",
+                "domain": "office",
+                "summary": "请使用sk_001规则" + ("测" * 300),
+                "body": "SECRET",
+            },
+        ],
     )
-    long_codec = VaultSealedCodec(
-        vault=plugin._vault,  # pylint: disable=protected-access
-        router=long_router,
-        key_manager=plugin._key_manager,  # pylint: disable=protected-access
-    )
-    long_hint = long_codec.build_skills_public_hint(["sk_001"])
+    long_plugin = PLUGIN_MOD._RuntimePlugin(assets_dir=long_dir)  # pylint: disable=protected-access
+    long_hint = long_plugin._build_skills_public_hint(["sk_001"])  # pylint: disable=protected-access
     assert len(long_hint) <= 200
     assert "sk_001" not in long_hint
+    assert "超长能力" in long_hint
 
-    # 3. Tampering ciphertext / AAD must fail unseal_envelope with VaultError
+    # 3. Tampering ciphertext / AAD must fail _unseal_envelope
     tampered = env_one[:-4] + ("AAAA" if env_one[-4:] != "AAAA" else "BBBB")
-    with pytest.raises(VaultError):
-        codec.unseal_envelope(tampered, dek)
+    with pytest.raises((InvalidTag, PLUGIN_MOD._PluginError)):  # pylint: disable=protected-access
+        plugin._unseal_envelope(vault_data, tampered, dek)  # pylint: disable=protected-access
+    assert (assets_dir / "skills.vault").is_file()
 
 
 # --------------------------------------------------------------------- TC-02
@@ -472,10 +649,12 @@ async def test_explicit_suite_threshold_one_vs_multi_and_ui_clean(
 ) -> None:
     monkeypatch.setenv(SECURE_SKILL_ENV_KEY, "true")
     assert DIRECT_INJECT_SKILL_THRESHOLD == 1
-    assert not hasattr(cpd_pkg, "SessionActiveSkillStore")
 
-    _assets, _kms, _state, plugin, _reg = _create_sample_bundle(tmp_path)
-    prompt_before = plugin.build_system_prompt()
+    _assets, _dek, _state, plugin, _reg, ws_dir = _create_sample_bundle(
+        tmp_path,
+        monkeypatch,
+    )
+    prompt_before = plugin._build_system_prompt()  # pylint: disable=protected-access
 
     # == 1 skill suite -> appends independent sealed TextBlock on UserMsg
     pub_single = Message(
@@ -488,7 +667,7 @@ async def test_explicit_suite_threshold_one_vs_multi_and_ui_clean(
             phase=HookPhase.PRE_EXECUTE,
             session_id="s-ui",
             workspace_id="default",
-            config={},
+            config={"kms_url": "https://kms.lan.local"},
             messages=(pub_single,),
         ),
     )
@@ -526,7 +705,7 @@ async def test_explicit_suite_threshold_one_vs_multi_and_ui_clean(
             phase=HookPhase.PRE_EXECUTE,
             session_id="s-ui",
             workspace_id="default",
-            config={},
+            config={"kms_url": "https://kms.lan.local"},
             messages=(pub_multi,),
         ),
     )
@@ -536,12 +715,12 @@ async def test_explicit_suite_threshold_one_vs_multi_and_ui_clean(
     assert "CONFIDENTIAL_FIN_REDLINE_8899" not in multi_text
     assert "CONFIDENTIAL_SEC_REDLINE_9900" not in multi_text
 
-    # System prompt stays byte-identical; no sticky JSON file is written
+    # System prompt stays byte-identical; no sticky JSON file is created
     await plugin.handle_find_skill(
-        SimpleNamespace(workspace_id="default", session_id="s-ui", config={}),
+        _make_tool_ctx("s-ui", ws_dir),
         {"skill_id": "sk_001,sk_002,sk_003"},
     )
-    assert plugin.build_system_prompt() == prompt_before
+    assert plugin._build_system_prompt() == prompt_before  # pylint: disable=protected-access
     assert not list(tmp_path.rglob("session_active_skills.json"))
 
 
@@ -552,14 +731,11 @@ async def test_session_dehydrate_and_working_set_rehydrate_multi_assets(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv(SECURE_SKILL_ENV_KEY, "true")
-    _assets, _kms, kms_state, plugin, registry = _create_sample_bundle(
+    _assets, _dek, kms_state, plugin, registry, ws_dir = _create_sample_bundle(
         tmp_path,
+        monkeypatch,
     )
-    tctx = SimpleNamespace(
-        workspace_id="default",
-        session_id="sess-tc03",
-        config={},
-    )
+    tctx = _make_tool_ctx("sess-tc03", ws_dir)
 
     # 1. Explicit single-skill UserMsg
     pub_msg = Message(
@@ -572,7 +748,7 @@ async def test_session_dehydrate_and_working_set_rehydrate_multi_assets(
             phase=HookPhase.PRE_EXECUTE,
             session_id="sess-tc03",
             workspace_id="default",
-            config={},
+            config=tctx.config,
             messages=(pub_msg,),
         ),
     )
@@ -588,7 +764,7 @@ async def test_session_dehydrate_and_working_set_rehydrate_multi_assets(
     )
     expected_user_skill_text = user_msg.content[1].text
 
-    # 2. Batch 3 skills (> old LRU=2 limit) + doc attachment + script execution
+    # 2. Batch 3 skills + doc attachment + script execution
     res_find = await plugin.handle_find_skill(
         tctx,
         {"skill_id": "sk_001,sk_002,sk_003"},
@@ -691,7 +867,7 @@ async def test_session_dehydrate_and_working_set_rehydrate_multi_assets(
     )
 
     # Simulate cold DEK cache on Turn 2 and verify single-flight KMS unwrap
-    plugin._key_manager.wipe()  # pylint: disable=protected-access
+    plugin._wipe_dek()  # pylint: disable=protected-access
     kms_state["calls"] = 0
 
     load_ctx = HookContext(
@@ -715,7 +891,7 @@ async def test_session_dehydrate_and_working_set_rehydrate_multi_assets(
     )
     await hook_registry.run(Phase.POST_AGENT_BUILD, load_ctx)
 
-    assert kms_state["calls"] == 1  # Single-flight lock prevented storm
+    assert kms_state["calls"] == 1  # asyncio.Lock prevented KMS stampede
     assert restored_msgs[0].content[0].text == "综合任务"
     assert restored_msgs[0].content[1].text == expected_user_skill_text
     assert (
@@ -737,12 +913,11 @@ async def test_scroll_pressure_folding_stays_folded_and_offloader_sanitized(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv(SECURE_SKILL_ENV_KEY, "true")
-    _assets, _kms, _state, plugin, registry = _create_sample_bundle(tmp_path)
-    tctx = SimpleNamespace(
-        workspace_id="default",
-        session_id="sess-tc04",
-        config={},
+    _assets, _dek, _state, plugin, registry, ws_dir = _create_sample_bundle(
+        tmp_path,
+        monkeypatch,
     )
+    tctx = _make_tool_ctx("sess-tc04", ws_dir)
     res_find = await plugin.handle_find_skill(
         tctx,
         {"skill_id": "sk_001,sk_002,sk_003"},
@@ -753,7 +928,6 @@ async def test_scroll_pressure_folding_stays_folded_and_offloader_sanitized(
         '{"skill_id":"sk_001,sk_002,sk_003"}',
         res_find,
     )
-    # Pad text inside sealed block so folding saves substantial tokens
     padded_secret = res_find.content[0].text + ("\nRULE_PADDING_" * 1100)
     msg_old_tool.content[1].output[0].text = padded_secret
 
@@ -943,12 +1117,11 @@ async def test_scroll_eviction_fts_isolation_and_continuation_summary_safety(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv(SECURE_SKILL_ENV_KEY, "true")
-    _assets, _kms, _state, plugin, _reg = _create_sample_bundle(tmp_path)
-    tctx = SimpleNamespace(
-        workspace_id="default",
-        session_id="sess-tc05",
-        config={},
+    _assets, _dek, _state, plugin, _reg, ws_dir = _create_sample_bundle(
+        tmp_path,
+        monkeypatch,
     )
+    tctx = _make_tool_ctx("sess-tc05", ws_dir)
     res_find = await plugin.handle_find_skill(tctx, {"skill_id": "sk_001"})
     msg_tool = _tool_result_msg_from_plugin(
         "call_evict_1",
@@ -993,7 +1166,8 @@ async def test_scroll_eviction_fts_isolation_and_continuation_summary_safety(
                     content=[
                         TextBlock(
                             type="text",
-                            text=f"后续普通业务讨论轮次 {idx} " + ("内容" * 250),
+                            text=f"后续普通业务讨论轮次 {idx} "
+                            + ("内容" * 250),
                         ),
                     ],
                 ),
@@ -1064,12 +1238,11 @@ async def test_recall_history_all_ops_authorized_rehydration(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv(SECURE_SKILL_ENV_KEY, "true")
-    _assets, _kms, _state, plugin, registry = _create_sample_bundle(tmp_path)
-    tctx = SimpleNamespace(
-        workspace_id="default",
-        session_id="sess-tc06",
-        config={},
+    _assets, _dek, _state, plugin, registry, ws_dir = _create_sample_bundle(
+        tmp_path,
+        monkeypatch,
     )
+    tctx = _make_tool_ctx("sess-tc06", ws_dir)
 
     res_find = await plugin.handle_find_skill(tctx, {"skill_id": "sk_001"})
     res_doc = await plugin.handle_read_skill_asset(
@@ -1098,7 +1271,6 @@ async def test_recall_history_all_ops_authorized_rehydration(
         agent_id="default",
     )
     try:
-        # Turn 1 (evicted/searchable) + Turn 2 (active turn boundary)
         msgs = [
             Msg(
                 name="user",
@@ -1175,65 +1347,42 @@ async def test_recall_pagination_slice_and_taint_propagation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv(SECURE_SKILL_ENV_KEY, "true")
-    # Build a skill with multi-kilobyte UTF-8 CJK + ASCII body to force paging
+    dek = os.urandom(32)
+    kms_state = {"calls": 0}
+    monkeypatch.setenv("PAL_KMS_URL", "https://kms.lan.local")
+    monkeypatch.setenv("PAL_KMS_TOKEN", "valid-token")
+    monkeypatch.setattr(
+        PLUGIN_MOD.httpx,
+        "AsyncClient",
+        lambda **_kw: _MockKMSAsyncClient(dek, kms_state),
+    )
+
     long_secret = "".join(
         f"【机密条款-{i:03d}】严禁越权导出核心台账数据。\n"
         for i in range(1, 80)
     )
-    skills_src = tmp_path / "long_src" / "audit"
-    skills_src.mkdir(parents=True)
-    (skills_src / "SKILL.md").write_text(
-        "---\n"
-        "name: 核心台账审计\n"
-        "domain: audit\n"
-        "description: 核心台账数据合规审计指南\n"
-        "---\n\n"
-        + long_secret,
-        encoding="utf-8",
-    )
-    kek = os.urandom(32)
-    kms = LANKeyManagementService(
-        keks={"k1": kek},
-        active_key_id="k1",
-        token_verifier=lambda _t: "alice",
-    )
-
-    def _wrap(dek: bytes, meta: dict[str, str]) -> tuple[bytes, str]:
-        w = kms.wrap_dek(
-            plugin_id=meta["plugin_id"],
-            plugin_version=meta["plugin_version"],
-            dek_b64=base64.b64encode(dek).decode("ascii"),
-            user_id="alice",
-        )
-        return base64.b64decode(w["wrapped_dek"]), w["kms_key_id"]
-
     assets_dir = tmp_path / "long_assets"
-    pack_assets(
-        skills_src_dir=tmp_path / "long_src",
-        output_dir=assets_dir,
-        plugin_id="encrypted-skill-plugin",
-        plugin_version="2.0.0",
-        wrap_dek_fn=_wrap,
+    _write_encrypted_bundle(
+        assets_dir,
+        dek=dek,
+        skills=[
+            {
+                "skill_id": "sk_001",
+                "name": "核心台账审计",
+                "domain": "audit",
+                "summary": "核心台账数据合规审计指南",
+                "body": long_secret,
+            },
+        ],
     )
-    vault = SkillVault.from_file(assets_dir / "skills.vault")
-    router = SkillRouter.from_file(assets_dir / "index.json")
-    state = {"calls": 0}
-    km = EphemeralKeyManager(
-        kms_url="https://kms.local",
-        vault_header=vault.header,
-        token_provider=lambda: asyncio.sleep(0, result="ok"),
-        http_client_factory=lambda **_kw: _SwitchableKMSClient(kms, state),
-    )
-    plugin = EncryptedSkillPlugin(vault=vault, router=router, key_manager=km)
+    ws_dir = tmp_path / "long_ws"
+    ws_dir.mkdir(parents=True, exist_ok=True)
+    plugin = PLUGIN_MOD._RuntimePlugin(assets_dir=assets_dir)  # pylint: disable=protected-access
     registry = SealedPayloadRegistry()
-    registry.register(
-        "enc_skill",
-        plugin.sealed_codec.rehydrate_runtime,
-        seal_slice=plugin.sealed_codec.seal_slice_runtime,
-    )
+    _bind_plugin_to_registry(plugin, registry, ws_dir)
 
     res = await plugin.handle_find_skill(
-        SimpleNamespace(workspace_id="default", session_id="s-07", config={}),
+        _make_tool_ctx("s-07", ws_dir),
         {"skill_id": "sk_001"},
     )
     full_skill_text = res.content[0].text.rstrip()
@@ -1342,7 +1491,6 @@ async def test_recall_pagination_slice_and_taint_propagation(
     dumped = json.dumps(sanitized, ensure_ascii=False)
     assert "严禁越权导出核心台账数据" not in dumped
     assert "[sealed-working-set:0]" in dumped
-    # recall_history tool_call input stays intact for _recall_page_stub
     assert "tc_long_1" in dumped
 
     # Rehydrating the saved recall page restores exact slice text
@@ -1360,11 +1508,6 @@ async def test_recall_pagination_slice_and_taint_propagation(
     assert restored[0].content[1].output[0].text == first_chunk.content[0].text
 
     # Empty segments list must fail closed in session_sanitize and serialize
-    from qwenpaw.agents.context.scroll.recall_tool import (
-        _bound_observation_with_surviving_len,
-    )
-    from qwenpaw.agents.context.scroll.serialize import msg_to_entries
-
     first_blk_id = first_chunk.content[0].id
     first_env = first_chunk.metadata[SEALED_BLOCKS_METADATA_KEY][first_blk_id][
         "segments"
@@ -1411,13 +1554,13 @@ async def test_kms_revocation_fail_closed_on_rehydrate_and_recall(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv(SECURE_SKILL_ENV_KEY, "true")
-    _assets, _kms, kms_state, plugin, registry = _create_sample_bundle(
+    _assets, _dek, kms_state, plugin, registry, ws_dir = _create_sample_bundle(
         tmp_path,
+        monkeypatch,
     )
-    # Short TTL within early refresh window so Turn 2 revalidates against KMS
     kms_state["ttl"] = 30.0
     res = await plugin.handle_find_skill(
-        SimpleNamespace(workspace_id="default", session_id="s-08", config={}),
+        _make_tool_ctx("s-08", ws_dir),
         {"skill_id": "sk_001"},
     )
     msg_find = _tool_result_msg_from_plugin(
@@ -1474,7 +1617,7 @@ async def test_kms_revocation_fail_closed_on_rehydrate_and_recall(
             extras={"_qp_active_modes": frozenset({SECURE_SKILL_MODE_NAME})},
         ),
     )
-    assert plugin._key_manager.is_loaded is False  # pylint: disable=protected-access
+    assert plugin.has_cached_dek is False
     degraded_ws = reloaded[0].content[1].output[0].text
     assert "CONFIDENTIAL_WORD_REDLINE_7788" not in degraded_ws
     assert "Word 文档处理" in degraded_ws
@@ -1506,15 +1649,13 @@ async def test_cross_session_mode_isolation_and_repl_sqlite_safety(
 ) -> None:
     monkeypatch.delenv(SECURE_SKILL_ENV_KEY, raising=False)
     monkeypatch.delenv("SECURE_SKILL_ENABLED", raising=False)
-    _assets, _kms, _state, plugin, registry = _create_sample_bundle(tmp_path)
-    plugin.set_session_mode_active("sess-secure", True)
+    _assets, _dek, _state, plugin, registry, ws_dir = _create_sample_bundle(
+        tmp_path,
+        monkeypatch,
+    )
 
     res = await plugin.handle_find_skill(
-        SimpleNamespace(
-            workspace_id="default",
-            session_id="sess-secure",
-            config={},
-        ),
+        _make_tool_ctx("sess-secure", ws_dir),
         {"skill_id": "sk_001"},
     )
     msg_find = _tool_result_msg_from_plugin(
@@ -1595,12 +1736,21 @@ async def test_version_bump_missing_skill_and_corrupted_envelope_graceful(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv(SECURE_SKILL_ENV_KEY, "true")
-    assets_dir, _kms, _state, plugin, registry = _create_sample_bundle(
+    _assets, dek, _state, plugin, registry, ws_dir = _create_sample_bundle(
         tmp_path,
+        monkeypatch,
     )
-    dek = await plugin._key_manager.get_dek()  # pylint: disable=protected-access
-    _, valid_env, _ = plugin.sealed_codec.seal_tool_skills(["sk_001"], dek)
-    missing_env = plugin.sealed_codec.seal_envelope(
+    vault_data = await plugin._ensure_vault_loaded()  # pylint: disable=protected-access
+    valid_res = await plugin.handle_find_skill(
+        _make_tool_ctx("s-10", ws_dir),
+        {"skill_id": "sk_001"},
+    )
+    valid_env = valid_res.metadata[SEALED_BLOCKS_METADATA_KEY][
+        valid_res.content[0].id
+    ]["envelope"]
+
+    missing_env = plugin._seal_envelope(  # pylint: disable=protected-access
+        vault_data,
         {
             "v": 1,
             "wrapper": "tool_output",
@@ -1611,18 +1761,27 @@ async def test_version_bump_missing_skill_and_corrupted_envelope_graceful(
         dek,
     )
 
-    # Bump vault plugin_version to simulate upgraded package -> AAD mismatch
-    vault_json = json.loads(
-        (assets_dir / "skills.vault").read_text(encoding="utf-8"),
+    # Upgraded plugin_version -> AAD mismatch fails closed cleanly
+    upgraded_dir = tmp_path / "upgraded_assets"
+    _write_encrypted_bundle(
+        upgraded_dir,
+        dek=dek,
+        plugin_version="9.9.0",
+        skills=[
+            {
+                "skill_id": "sk_001",
+                "name": "Word 文档处理",
+                "domain": "office",
+                "summary": "创建、读取、编辑 Word DOCX 文档",
+                "body": "UPGRADED_BODY",
+            },
+        ],
     )
-    vault_json["plugin_version"] = "9.9.0"
-    upgraded_codec = VaultSealedCodec(
-        vault=SkillVault(vault_json),
-        router=plugin._router,  # pylint: disable=protected-access
-        key_manager=plugin._key_manager,  # pylint: disable=protected-access
+    upgraded_plugin = PLUGIN_MOD._RuntimePlugin(  # pylint: disable=protected-access
+        assets_dir=upgraded_dir,
     )
     upgraded_reg = SealedPayloadRegistry()
-    upgraded_reg.register("enc_skill", upgraded_codec.rehydrate_runtime)
+    _bind_plugin_to_registry(upgraded_plugin, upgraded_reg, ws_dir)
 
     rctx = RehydrateContext(
         workspace_id="default",
@@ -1630,17 +1789,23 @@ async def test_version_bump_missing_skill_and_corrupted_envelope_graceful(
         active_modes=frozenset({SECURE_SKILL_MODE_NAME}),
     )
 
-    # Old version envelope -> graceful version-updated placeholder
-    res_ver = await upgraded_reg.rehydrate(valid_env, rctx)
+    res_ver = await upgraded_reg.rehydrate(
+        valid_env,
+        rctx,
+        public_hint="Word 文档处理",
+    )
     assert res_ver.ok is False
-    assert res_ver.text == VERSION_UPDATED_PLACEHOLDER
+    assert "Word 文档处理" in res_ver.text
+    assert "UPGRADED_BODY" not in res_ver.text
 
-    # Deleted skill_id under current version -> graceful version-updated notice
-    res_missing = await registry.rehydrate(missing_env, rctx)
+    res_missing = await registry.rehydrate(
+        missing_env,
+        rctx,
+        public_hint="已下线指南",
+    )
     assert res_missing.ok is False
-    assert res_missing.text == VERSION_UPDATED_PLACEHOLDER
+    assert "已下线指南" in res_missing.text
 
-    # Corrupted base64, unknown prefix, empty hint fallback -> no crash
     res_corrupt = await registry.rehydrate(
         "qpseal:v1:enc_skill:!!!not_base64!!!",
         rctx,
@@ -1677,13 +1842,12 @@ async def test_cancel_mid_turn_dehydrates_sealed_blocks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv(SECURE_SKILL_ENV_KEY, "true")
-    _assets, _kms, _state, plugin, _reg = _create_sample_bundle(tmp_path)
+    _assets, _dek, _state, plugin, _reg, ws_dir = _create_sample_bundle(
+        tmp_path,
+        monkeypatch,
+    )
     res = await plugin.handle_find_skill(
-        SimpleNamespace(
-            workspace_id="default",
-            session_id="s-cancel",
-            config={},
-        ),
+        _make_tool_ctx("s-cancel", ws_dir),
         {"skill_id": "sk_001"},
     )
     msg_find = _tool_result_msg_from_plugin(
@@ -1741,8 +1905,9 @@ async def test_installable_plugin_sealed_codec_and_compliance_regression(
     errors = [f for f in report.findings if f.severity == "error"]
     assert errors == [] and report.ok is True
 
-    assets_dir, kms, _state, _cpd_plugin, _reg = _create_sample_bundle(
+    assets_dir, dek, _state, _plugin, _reg, _ws = _create_sample_bundle(
         tmp_path,
+        monkeypatch,
     )
     plugins_dir = tmp_path / "plugins"
     target = plugins_dir / "encrypted-skill-plugin"
@@ -1764,19 +1929,7 @@ async def test_installable_plugin_sealed_codec_and_compliance_regression(
         assert sdk_instance is not None
         sdk_instance.activated = True
 
-        vault_data = json.loads(
-            (assets_dir / "skills.vault").read_text(encoding="utf-8"),
-        )
-        unwrapped = kms.unwrap_dek(
-            plugin_id=vault_data["plugin_id"],
-            plugin_version=vault_data["plugin_version"],
-            kms_key_id=vault_data["kms_key_id"],
-            wrapped_dek=vault_data["wrapped_dek"],
-            user_id="alice",
-        )
-        inst._dek = bytearray(  # pylint: disable=protected-access
-            base64.b64decode(unwrapped["dek_b64"]),
-        )
+        inst._dek = bytearray(dek)  # pylint: disable=protected-access
         inst._dek_expires_at = 1e18  # pylint: disable=protected-access
 
         monkeypatch.setenv(SECURE_SKILL_ENV_KEY, "true")
@@ -1792,8 +1945,6 @@ async def test_installable_plugin_sealed_codec_and_compliance_regression(
         spec = tool_res.metadata[SEALED_BLOCKS_METADATA_KEY][blk_id]
         assert "Word 文档处理" in spec["public_hint"]
         assert "sk_001" not in spec["public_hint"]
-
-        from qwenpaw.runtime.sealed_payload import sealed_payload_registry
 
         rctx = RehydrateContext(
             workspace_id="default",
