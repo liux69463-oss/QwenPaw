@@ -1,0 +1,189 @@
+{
+  "suites": [
+    {
+      "id": "suite_office_docs",
+      "name": "办公文档套件",
+      "category": "办公文档",
+      "summary": "覆盖 Word、Excel、PPT、PDF 文档的创建、编辑、排版、表格分析与审阅校验。",
+      "tags": ["Word", "Excel", "PPT", "PDF", "文档处理"],
+      "mcp_capabilities": [],
+      "skills": [
+        "Word 文档处理",
+        "PDF 文档处理",
+        "PPT 演示文稿",
+        "Excel 表格处理"
+      ]
+    },
+    {
+      "id": "suite_duckdb_data_files",
+      "name": "DuckDB 与数据文件处理套件",
+      "category": "数据分析",
+      "summary": "基于 DuckDB 进行本地与对象存储（S3/GCS/MinIO）多格式数据文件读取、格式转换、空间分析与即席查询。",
+      "tags": ["DuckDB", "Parquet", "CSV", "S3", "空间数据"],
+      "mcp_capabilities": [],
+      "skills": [
+        "attach-db",
+        "convert-file",
+        "duckdb-docs",
+        "install-duckdb",
+        "query",
+        "read-file",
+        "s3-explore",
+        "spatial"
+      ]
+    },
+    {
+      "id": "suite_sql_warehouse",
+      "name": "SQL 与数仓建模套件",
+      "category": "数据分析",
+      "summary": "提供多方言 SQL 编写与性能审查、Schema 映射、语义层建模、数据目录与数据质量审计能力。",
+      "tags": ["SQL", "数仓建模", "数据质量", "语义层"],
+      "mcp_capabilities": [],
+      "skills": [
+        "data-catalog-entry",
+        "data-quality-audit",
+        "query-validation",
+        "schema-mapper",
+        "semantic-model-builder",
+        "sql-queries",
+        "sql-to-business-logic",
+        "write-query"
+      ]
+    },
+    {
+      "id": "suite_statistical_analytics",
+      "name": "统计实验与深度分析套件",
+      "category": "数据分析",
+      "summary": "涵盖探索性分析、A/B 实验检验、漏斗与留存分群、时间序列预测、指标核对及异动根因定位。",
+      "tags": ["A/B测试", "统计分析", "根因分析", "时间序列", "留存分群"],
+      "mcp_capabilities": [],
+      "skills": [
+        "ab-test-analysis",
+        "analyze",
+        "business-metrics-calculator",
+        "cohort-analysis",
+        "explore-data",
+        "funnel-analysis",
+        "metric-reconciliation",
+        "programmatic-eda",
+        "root-cause-investigation",
+        "segmentation-analysis",
+        "statistical-analysis",
+        "time-series-analysis"
+      ]
+    },
+    {
+      "id": "suite_data_visualization",
+      "name": "数据可视化与看板套件",
+      "category": "数据分析",
+      "summary": "提供交互式 HTML 看板构建、看板规格设计以及 Python 出版级数据图表绘制能力。",
+      "tags": ["可视化", "Dashboard", "图表", "Python"],
+      "mcp_capabilities": [],
+      "skills": [
+        "build-dashboard",
+        "create-viz",
+        "dashboard-specification",
+        "data-visualization",
+        "visualization-builder"
+      ]
+    },
+    {
+      "id": "suite_analytics_delivery",
+      "name": "分析工程与商业汇报套件",
+      "category": "数据分析",
+      "summary": "覆盖需求调研、分析规划、假设日志、质量核查、洞察提炼、高管摘要及技术转业务表达全流程。",
+      "tags": ["分析规划", "洞察汇报", "质量验收", "业务翻译"],
+      "mcp_capabilities": [],
+      "skills": [
+        "analysis-assumptions-log",
+        "analysis-documentation",
+        "analysis-planning",
+        "analysis-qa-checklist",
+        "analysis-retrospective",
+        "context-packager",
+        "data-context-extractor",
+        "data-narrative-builder",
+        "executive-summary-generator",
+        "impact-quantification",
+        "insight-synthesis",
+        "methodology-explainer",
+        "peer-review-template",
+        "stakeholder-requirements-gathering",
+        "technical-to-business-translator",
+        "validate-data"
+      ]
+    },
+    {
+      "id": "suite_architecture_analysis",
+      "name": "系统架构分析与治理套件",
+      "category": "架构与图表",
+      "summary": "用于系统建模、依赖影响与部署拓扑分析、遗留系统演进规划、架构健康度及风险评审。",
+      "tags": ["系统架构", "依赖分析", "演进规划", "风险评审"],
+      "mcp_capabilities": [],
+      "skills": [
+        "architecture-communicator",
+        "architecture-health",
+        "dependency-impact-analyzer",
+        "deployment-topology-analyzer",
+        "evolution-planner",
+        "explore",
+        "flow-visualizer",
+        "legacy-system-visualizer",
+        "risk-quality-reviewer",
+        "system-modeler"
+      ]
+    },
+    {
+      "id": "suite_diagramming",
+      "name": "专业绘图与建模图表套件",
+      "category": "架构与图表",
+      "summary": "支持 Mermaid、C4/Structurizr、Draw.io、Excalidraw 与 Graphviz 多种专业架构与流程图表交付。",
+      "tags": ["Mermaid", "C4", "Draw.io", "Excalidraw", "Graphviz"],
+      "mcp_capabilities": [],
+      "skills": [
+        "beautiful-mermaid",
+        "c4model",
+        "drawio",
+        "drawio-skill",
+        "excalidraw-diagram",
+        "graphviz"
+      ]
+    },
+    {
+      "id": "suite_web_engineering",
+      "name": "Web 全栈开发套件",
+      "category": "软件研发",
+      "summary": "覆盖前端开发、AI 媒体生成与全栈应用架构设计及工程落地指南。",
+      "tags": ["前端开发", "全栈架构", "Web工程"],
+      "mcp_capabilities": [],
+      "skills": [
+        "frontend-dev",
+        "fullstack-dev"
+      ]
+    },
+    {
+      "id": "suite_browser_automation",
+      "name": "浏览器自动化套件",
+      "category": "效率协作",
+      "summary": "提供浏览器页面导航、交互点击、截图、结构化数据提取与多会话云端自动化能力。",
+      "tags": ["浏览器自动化", "数据提取", "多会话"],
+      "mcp_capabilities": [],
+      "skills": [
+        "browser-use"
+      ]
+    },
+    {
+      "id": "suite_product_collaboration",
+      "name": "产品研运与效率协作套件",
+      "category": "效率协作",
+      "summary": "支持轻量级项目管理看板、产品全生命周期用户研究以及历史会话记忆检索。",
+      "tags": ["项目管理", "用户研究", "记忆检索"],
+      "mcp_capabilities": [],
+      "skills": [
+        "project-management",
+        "read-memories",
+        "user-research"
+      ]
+    }
+  ]
+}

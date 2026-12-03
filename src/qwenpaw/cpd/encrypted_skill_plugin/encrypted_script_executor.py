@@ -78,6 +78,22 @@ def _resolve_interpreter(script_path: str) -> tuple[list[str], list[str]]:
         return ["/bin/bash", "-s", "--"], ["/bin/bash"]
     if suffix in (".js", ".mjs", ".cjs"):
         return ["node", "-"], ["node"]
+    if suffix in (".ts", ".mts", ".cts"):
+        if bun_bin := shutil.which("bun"):
+            return [], [bun_bin, "run"]
+        if tsx_bin := shutil.which("tsx"):
+            return [], [tsx_bin]
+        if deno_bin := shutil.which("deno"):
+            return [], [
+                deno_bin,
+                "run",
+                "--allow-read",
+                "--allow-write",
+                "--allow-env",
+            ]
+        raise EncryptedScriptError(
+            "TypeScript runtime not found (install bun, tsx, or deno)",
+        )
     raise EncryptedScriptError(f"Unsupported script extension: {suffix}")
 
 
@@ -251,7 +267,7 @@ class EncryptedScriptExecutor:
             else len(all_attachments) > 1
         )
 
-        if not use_bundle:
+        if not use_bundle and stdin_prefix:
             return await self._run_via_stdin(
                 skill_id=skill_id,
                 script_path=script_path,

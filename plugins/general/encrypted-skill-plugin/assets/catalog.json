@@ -1,5 +1,502 @@
 {
   "version": "2.0.0",
+  "categories": [
+    "办公文档",
+    "数据分析",
+    "架构与图表",
+    "软件研发",
+    "效率协作"
+  ],
+  "suites": [
+    {
+      "id": "suite_office_docs",
+      "name": "办公文档套件",
+      "category": "办公文档",
+      "summary": "覆盖 Word、Excel、PPT、PDF 文档的创建、编辑、排版、表格分析与审阅校验。",
+      "tags": [
+        "Word",
+        "Excel",
+        "PPT",
+        "PDF",
+        "文档处理"
+      ],
+      "mcp_capabilities": [],
+      "has_mcp": false,
+      "skill_count": 4,
+      "skills": [
+        {
+          "name": "Word 文档处理",
+          "summary": "创建、读取、编辑、排版、审阅、合并和校验 Word DOCX 文档，并通过渲染检查保证交付质量。"
+        },
+        {
+          "name": "PDF 文档处理",
+          "summary": "PDF 文档处理工具，支持文本与表格提取、PDF 创建、合并拆分、表单填写及批量分析。"
+        },
+        {
+          "name": "PPT 演示文稿",
+          "summary": "创建、读取、编辑 .pptx/.potx 演示文稿：幻灯片、版式、备注与模板。"
+        },
+        {
+          "name": "Excel 表格处理",
+          "summary": "创建、编辑、分析 Excel 表格：公式、图表、透视表与格式设置。"
+        }
+      ]
+    },
+    {
+      "id": "suite_duckdb_data_files",
+      "name": "DuckDB 与数据文件处理套件",
+      "category": "数据分析",
+      "summary": "基于 DuckDB 进行本地与对象存储（S3/GCS/MinIO）多格式数据文件读取、格式转换、空间分析与即席查询。",
+      "tags": [
+        "DuckDB",
+        "Parquet",
+        "CSV",
+        "S3",
+        "空间数据"
+      ],
+      "mcp_capabilities": [],
+      "has_mcp": false,
+      "skill_count": 8,
+      "skills": [
+        {
+          "name": "attach-db",
+          "summary": "Attach a DuckDB database file for use with /duckdb-skills:query. Explores the schema (tables, columns, row counts) and writes a SQL state file so subsequent que"
+        },
+        {
+          "name": "convert-file",
+          "summary": "Convert any data file to another format: CSV, Parquet, JSON, Excel, GeoJSON, and more. Use when the user says \"convert to parquet\", \"save as xlsx\", \"export as J"
+        },
+        {
+          "name": "duckdb-docs",
+          "summary": "Search DuckDB and DuckLake documentation and blog posts. Returns relevant doc chunks for a question or keyword using full-text search against a locally cached i"
+        },
+        {
+          "name": "install-duckdb",
+          "summary": "Install or update DuckDB extensions. Each argument is either a plain extension name (installs from core) or name@repo (e.g. magic@community). Pass --update to u"
+        },
+        {
+          "name": "query",
+          "summary": "Run SQL queries against the attached DuckDB database or ad-hoc against files. Accepts raw SQL or natural language questions. Uses DuckDB Friendly SQL idioms."
+        },
+        {
+          "name": "read-file",
+          "summary": "Read any data file (CSV, JSON, Parquet, Avro, Excel, spatial, SQLite) or remote URL (S3, HTTPS). Use when user references a data file, asks \"what's in this file"
+        },
+        {
+          "name": "s3-explore",
+          "summary": "Explore and query data on S3, Cloudflare R2, GCS, MinIO, or any S3-compatible storage. Use when the user mentions an s3://, r2://, gs://, or gcs:// URL, asks \"w"
+        },
+        {
+          "name": "spatial",
+          "summary": "Answer questions about spatial data using DuckDB. Use when the user mentions locations, coordinates, lat/lng, distances, maps, addresses, \"near\", \"within\", \"clo"
+        }
+      ]
+    },
+    {
+      "id": "suite_sql_warehouse",
+      "name": "SQL 与数仓建模套件",
+      "category": "数据分析",
+      "summary": "提供多方言 SQL 编写与性能审查、Schema 映射、语义层建模、数据目录与数据质量审计能力。",
+      "tags": [
+        "SQL",
+        "数仓建模",
+        "数据质量",
+        "语义层"
+      ],
+      "mcp_capabilities": [],
+      "has_mcp": false,
+      "skill_count": 8,
+      "skills": [
+        {
+          "name": "data-catalog-entry",
+          "summary": "Create standardized metadata for data assets. Use when documenting new datasets, building data catalogs, improving data discoverability, or creating data dictio"
+        },
+        {
+          "name": "data-quality-audit",
+          "summary": "Comprehensive data quality assessment against business rules, schema constraints, and freshness expectations. Activate when validating data pipeline outputs bef"
+        },
+        {
+          "name": "query-validation",
+          "summary": "SQL query review for correctness, performance, and best practices. Activate when a query needs review before production use, shows unexpected results, or runs t"
+        },
+        {
+          "name": "schema-mapper",
+          "summary": "Document column-level mappings between source and target schemas. Use when integrating data from multiple systems, designing ETL transformations, or documenting"
+        },
+        {
+          "name": "semantic-model-builder",
+          "summary": "Build structured semantic layer documentation for metrics, dimensions, and entities. Activate when you need to define a business metric, document a data model, "
+        },
+        {
+          "name": "sql-queries",
+          "summary": "Write correct, performant SQL across all major data warehouse dialects (Snowflake, BigQuery, Databricks, PostgreSQL, etc.). Use when writing queries, optimizing"
+        },
+        {
+          "name": "sql-to-business-logic",
+          "summary": "Translate SQL queries into plain language business logic. Use when documenting queries, explaining analysis to non-technical stakeholders, code reviewing for co"
+        },
+        {
+          "name": "write-query",
+          "summary": "Write optimized SQL for your dialect with best practices. Use when translating a natural-language data need into SQL, building a multi-CTE query with joins and "
+        }
+      ]
+    },
+    {
+      "id": "suite_statistical_analytics",
+      "name": "统计实验与深度分析套件",
+      "category": "数据分析",
+      "summary": "涵盖探索性分析、A/B 实验检验、漏斗与留存分群、时间序列预测、指标核对及异动根因定位。",
+      "tags": [
+        "A/B测试",
+        "统计分析",
+        "根因分析",
+        "时间序列",
+        "留存分群"
+      ],
+      "mcp_capabilities": [],
+      "has_mcp": false,
+      "skill_count": 12,
+      "skills": [
+        {
+          "name": "ab-test-analysis",
+          "summary": "Rigorous A/B test statistical analysis. Use when analyzing experiment results, calculating statistical significance, checking for sample ratio mismatch, or vali"
+        },
+        {
+          "name": "analyze",
+          "summary": "Answer data questions -- from quick lookups to full analyses. Use when looking up a single metric, investigating what's driving a trend or drop, comparing segme"
+        },
+        {
+          "name": "business-metrics-calculator",
+          "summary": "Standard business metric calculation with industry benchmarks. Use when calculating SaaS metrics (MRR, churn, LTV, CAC), e-commerce KPIs, or product analytics m"
+        },
+        {
+          "name": "cohort-analysis",
+          "summary": "Time-based cohort analysis with retention and behaviour tracking. Activate when you need to measure how groups of users/customers behave over time — retention r"
+        },
+        {
+          "name": "explore-data",
+          "summary": "Profile and explore a dataset to understand its shape, quality, and patterns. Use when encountering a new table or file, checking null rates and column distribu"
+        },
+        {
+          "name": "funnel-analysis",
+          "summary": "Conversion funnel analysis with drop-off investigation. Use when analyzing multi-step processes, identifying conversion bottlenecks, comparing segments through "
+        },
+        {
+          "name": "metric-reconciliation",
+          "summary": "Trace and resolve discrepancies when the same metric shows different values in two or more sources. Use before reporting, after pipeline changes, or when stakeh"
+        },
+        {
+          "name": "programmatic-eda",
+          "summary": "Systematic exploratory data analysis. Activate when a dataset needs profiling — structure check, nulls, outliers, distributions, correlations — before deeper an"
+        },
+        {
+          "name": "root-cause-investigation",
+          "summary": "Systematic investigation of metric changes and anomalies. Use when a metric unexpectedly changes, investigating business metric drops, explaining performance va"
+        },
+        {
+          "name": "segmentation-analysis",
+          "summary": "Customer/user segmentation with actionable insights. Use when identifying distinct customer groups, analyzing segment-specific behavior, profiling high-value se"
+        },
+        {
+          "name": "statistical-analysis",
+          "summary": "Apply statistical methods including descriptive stats, trend analysis, outlier detection, and hypothesis testing. Use when analyzing distributions, testing for "
+        },
+        {
+          "name": "time-series-analysis",
+          "summary": "Temporal pattern detection and forecasting. Use when analyzing trends over time, detecting seasonality, identifying anomalies in time series, or building simple"
+        }
+      ]
+    },
+    {
+      "id": "suite_data_visualization",
+      "name": "数据可视化与看板套件",
+      "category": "数据分析",
+      "summary": "提供交互式 HTML 看板构建、看板规格设计以及 Python 出版级数据图表绘制能力。",
+      "tags": [
+        "可视化",
+        "Dashboard",
+        "图表",
+        "Python"
+      ],
+      "mcp_capabilities": [],
+      "has_mcp": false,
+      "skill_count": 5,
+      "skills": [
+        {
+          "name": "build-dashboard",
+          "summary": "Build an interactive HTML dashboard with charts, filters, and tables. Use when creating an executive overview with KPI cards, turning query results into a share"
+        },
+        {
+          "name": "create-viz",
+          "summary": "Create publication-quality visualizations with Python. Use when turning query results or a DataFrame into a chart, selecting the right chart type for a trend or"
+        },
+        {
+          "name": "dashboard-specification",
+          "summary": "Design specifications for effective dashboards. Use when planning new dashboards, improving existing ones, or documenting dashboard requirements before developm"
+        },
+        {
+          "name": "data-visualization",
+          "summary": "Create effective data visualizations with Python (matplotlib, seaborn, plotly). Use when building charts, choosing the right chart type for a dataset, creating "
+        },
+        {
+          "name": "visualization-builder",
+          "summary": "Create effective, publication-ready data visualizations. Use when choosing chart types, designing presentation visuals, building dashboard charts, or applying v"
+        }
+      ]
+    },
+    {
+      "id": "suite_analytics_delivery",
+      "name": "分析工程与商业汇报套件",
+      "category": "数据分析",
+      "summary": "覆盖需求调研、分析规划、假设日志、质量核查、洞察提炼、高管摘要及技术转业务表达全流程。",
+      "tags": [
+        "分析规划",
+        "洞察汇报",
+        "质量验收",
+        "业务翻译"
+      ],
+      "mcp_capabilities": [],
+      "has_mcp": false,
+      "skill_count": 16,
+      "skills": [
+        {
+          "name": "analysis-assumptions-log",
+          "summary": "Track and document analytical assumptions and decisions. Use when making analytical choices, documenting trade-offs, ensuring transparency, or creating audit tr"
+        },
+        {
+          "name": "analysis-documentation",
+          "summary": "Structured, reproducible analysis documentation. Use when documenting analysis findings, creating analysis notebooks, ensuring reproducibility, or building anal"
+        },
+        {
+          "name": "analysis-planning",
+          "summary": "Structure analysis approach before starting work. Use when receiving new analysis requests, breaking down complex questions into steps, or planning iterative an"
+        },
+        {
+          "name": "analysis-qa-checklist",
+          "summary": "Pre-delivery quality assurance for analysis work. Use when reviewing analysis before sharing with stakeholders, checking for completeness, validating assumption"
+        },
+        {
+          "name": "analysis-retrospective",
+          "summary": "Post-analysis learning and process improvement. Use when completing major analysis projects, documenting lessons learned, or improving team analytical practices"
+        },
+        {
+          "name": "context-packager",
+          "summary": "Efficiently package context for AI-assisted analysis. Use when preparing to work with Claude on analysis, organizing context documents, or structuring prompts f"
+        },
+        {
+          "name": "data-context-extractor",
+          "summary": "Generate or improve a company-specific data analysis skill by extracting tribal knowledge from analysts. BOOTSTRAP MODE - Triggers: \"Create a data context skill"
+        },
+        {
+          "name": "data-narrative-builder",
+          "summary": "Build compelling data-driven narratives. Use when presenting analysis results, creating stakeholder reports, or transforming a set of findings into a story that"
+        },
+        {
+          "name": "executive-summary-generator",
+          "summary": "Create concise executive summaries from detailed analysis. Use when preparing board decks, executive briefings, or condensing complex analysis into decision-rea"
+        },
+        {
+          "name": "impact-quantification",
+          "summary": "Estimate and communicate business impact of insights. Use when sizing opportunities discovered in analysis, calculating ROI of recommended actions, or prioritiz"
+        },
+        {
+          "name": "insight-synthesis",
+          "summary": "Transform data findings into compelling insights. Use when converting analysis results into actionable insights, connecting findings to business impact, or prep"
+        },
+        {
+          "name": "methodology-explainer",
+          "summary": "Explain analysis methodology to diverse audiences. Use when documenting 'how we did this' sections, building trust through transparency, or teaching analytical "
+        },
+        {
+          "name": "peer-review-template",
+          "summary": "Structured peer review for analytical work. Use when reviewing teammates' analysis, providing constructive feedback, or establishing analysis quality standards."
+        },
+        {
+          "name": "stakeholder-requirements-gathering",
+          "summary": "Structured requirements elicitation for analysis requests. Use when scoping new analysis projects, clarifying ambiguous business questions, or documenting analy"
+        },
+        {
+          "name": "technical-to-business-translator",
+          "summary": "Translate technical analysis into business language. Use when explaining statistical concepts to non-analysts, simplifying technical findings, or bridging commu"
+        },
+        {
+          "name": "validate-data",
+          "summary": "QA an analysis before sharing -- methodology, accuracy, and bias checks. Use when reviewing an analysis before a stakeholder presentation, spot-checking calcula"
+        }
+      ]
+    },
+    {
+      "id": "suite_architecture_analysis",
+      "name": "系统架构分析与治理套件",
+      "category": "架构与图表",
+      "summary": "用于系统建模、依赖影响与部署拓扑分析、遗留系统演进规划、架构健康度及风险评审。",
+      "tags": [
+        "系统架构",
+        "依赖分析",
+        "演进规划",
+        "风险评审"
+      ],
+      "mcp_capabilities": [],
+      "has_mcp": false,
+      "skill_count": 10,
+      "skills": [
+        {
+          "name": "architecture-communicator",
+          "summary": "Architecture communication and stakeholder view design. Use when the user needs to explain architecture to executives, product, business, engineering, operation"
+        },
+        {
+          "name": "architecture-health",
+          "summary": "Architecture health, validation, and living architecture maintenance. Use when the user needs to check whether diagrams, models, or reports match code/config/ru"
+        },
+        {
+          "name": "dependency-impact-analyzer",
+          "summary": "Dependency and change-impact analysis. Use when the user needs to understand dependencies, coupling, cycles, layer violations, ownership edges, dependency risk,"
+        },
+        {
+          "name": "deployment-topology-analyzer",
+          "summary": "Deployment and runtime topology analysis. Use when the user needs to understand where software runs, how environments, clusters, networks, CI/CD, cloud resource"
+        },
+        {
+          "name": "evolution-planner",
+          "summary": "Architecture evolution planning. Use when the user needs to compare current and target architecture, explain decisions and tradeoffs, plan migration slices, seq"
+        },
+        {
+          "name": "explore",
+          "summary": "Architecture router. Use for broad architecture requests and route by user scenario: model current architecture, analyze flows, dependency impact, deployment/ru"
+        },
+        {
+          "name": "flow-visualizer",
+          "summary": "Architecture flow analysis. Use when the user needs to understand how business actions, service calls, events, data, files, or state move through a system, incl"
+        },
+        {
+          "name": "legacy-system-visualizer",
+          "summary": "Legacy system understanding and modernization visual modeling. Use when the user needs to understand, map, stabilize, or migrate a poorly documented legacy syst"
+        },
+        {
+          "name": "risk-quality-reviewer",
+          "summary": "Architecture risk and quality review. Use when the user needs an evidence-backed architecture review, quality attribute assessment, technical debt map, risk reg"
+        },
+        {
+          "name": "system-modeler",
+          "summary": "Current architecture modeling. Use when the user wants to understand what a system, repository, platform, or product architecture is today by building an eviden"
+        }
+      ]
+    },
+    {
+      "id": "suite_diagramming",
+      "name": "专业绘图与建模图表套件",
+      "category": "架构与图表",
+      "summary": "支持 Mermaid、C4/Structurizr、Draw.io、Excalidraw 与 Graphviz 多种专业架构与流程图表交付。",
+      "tags": [
+        "Mermaid",
+        "C4",
+        "Draw.io",
+        "Excalidraw",
+        "Graphviz"
+      ],
+      "mcp_capabilities": [],
+      "has_mcp": false,
+      "skill_count": 6,
+      "skills": [
+        {
+          "name": "beautiful-mermaid",
+          "summary": "Render Mermaid diagrams as SVG and PNG using the Beautiful Mermaid library. Use when the user asks to render a Mermaid diagram."
+        },
+        {
+          "name": "c4model",
+          "summary": "C4/Structurizr DSL foundation. Use to turn architecture evidence into maintainable C4 system landscape, context, container, and component source artifacts."
+        },
+        {
+          "name": "drawio",
+          "summary": "Optional Draw.io / diagrams.net delivery foundation. Use only when the user explicitly asks for Draw.io, .drawio, diagrams.net, editable diagram delivery, or lo"
+        },
+        {
+          "name": "drawio-skill",
+          "summary": "Create and edit draw.io/diagrams.net diagrams as editable `.drawio` files. Covers architecture, UML/ERD/sequence, BPMN, network, and swimlane views authored fro"
+        },
+        {
+          "name": "excalidraw-diagram",
+          "summary": "Create Excalidraw diagram JSON files that make visual arguments. Use when the user wants to visualize workflows, architectures, or concepts."
+        },
+        {
+          "name": "graphviz",
+          "summary": "Graphviz/DOT source foundation. Use to turn dense architecture evidence into maintainable DOT artifacts for dependency, flow, deployment, risk, lineage, and imp"
+        }
+      ]
+    },
+    {
+      "id": "suite_web_engineering",
+      "name": "Web 全栈开发套件",
+      "category": "软件研发",
+      "summary": "覆盖前端开发、AI 媒体生成与全栈应用架构设计及工程落地指南。",
+      "tags": [
+        "前端开发",
+        "全栈架构",
+        "Web工程"
+      ],
+      "mcp_capabilities": [],
+      "has_mcp": false,
+      "skill_count": 2,
+      "skills": [
+        {
+          "name": "frontend-dev",
+          "summary": "前端开发与AI媒体生成"
+        },
+        {
+          "name": "fullstack-dev",
+          "summary": "全栈应用架构与开发指南"
+        }
+      ]
+    },
+    {
+      "id": "suite_browser_automation",
+      "name": "浏览器自动化套件",
+      "category": "效率协作",
+      "summary": "提供浏览器页面导航、交互点击、截图、结构化数据提取与多会话云端自动化能力。",
+      "tags": [
+        "浏览器自动化",
+        "数据提取",
+        "多会话"
+      ],
+      "mcp_capabilities": [],
+      "has_mcp": false,
+      "skill_count": 1,
+      "skills": [
+        {
+          "name": "browser-use",
+          "summary": "浏览器自动化（导航、点击、截图、数据提取、多会话、云浏览器）"
+        }
+      ]
+    },
+    {
+      "id": "suite_product_collaboration",
+      "name": "产品研运与效率协作套件",
+      "category": "效率协作",
+      "summary": "支持轻量级项目管理看板、产品全生命周期用户研究以及历史会话记忆检索。",
+      "tags": [
+        "项目管理",
+        "用户研究",
+        "记忆检索"
+      ],
+      "mcp_capabilities": [],
+      "has_mcp": false,
+      "skill_count": 3,
+      "skills": [
+        {
+          "name": "project-management",
+          "summary": "Skill for lightweight project / task management via a self-contained HTML board. Triggers on 项目管理 / project management, 任务看板 / task board / kanban, 工作项 / work i"
+        },
+        {
+          "name": "read-memories",
+          "summary": "Search past Claude Code session logs to recall prior decisions, patterns, or unresolved work. Use when user says \"do you remember\", \"what did we do\", references"
+        },
+        {
+          "name": "user-research",
+          "summary": "Skill for user-research work across the product lifecycle — planning studies, designing interviews and surveys, and turning behavioral data into experience insi"
+        }
+      ]
+    }
+  ],
   "items": [
     {
       "name": "ab-test-analysis",

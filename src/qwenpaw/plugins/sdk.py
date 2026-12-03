@@ -988,7 +988,9 @@ class PluginContext:  # pylint: disable=protected-access
                         "Input replacement is not permitted during "
                         f"{phase.value}",
                     )
-                if result.injections and phase not in early | {
+                if (
+                    result.injections or result.user_sealed_blocks
+                ) and phase not in early | {
                     HookPhase.POST_AGENT_BUILD,
                     HookPhase.PRE_EXECUTE,
                 }:
@@ -1034,10 +1036,29 @@ class PluginContext:  # pylint: disable=protected-access
                             "Context injections require text "
                             "and integer priority",
                         )
+                for sealed in result.user_sealed_blocks:
+                    if (
+                        not isinstance(sealed.content, str)
+                        or not isinstance(sealed.envelope, str)
+                        or not sealed.envelope
+                    ):
+                        raise SDKError(
+                            "Sealed user blocks require text content "
+                            "and a nonempty envelope",
+                        )
                 # Apply only after validating and converting every requested
                 # change.
                 if replacement is not None:
                     runtime.input_msgs = replacement
+                if result.user_sealed_blocks:
+                    from ..runtime.sealed_payload import (
+                        append_sealed_user_blocks,
+                    )
+
+                    append_sealed_user_blocks(
+                        runtime,
+                        result.user_sealed_blocks,
+                    )
                 for injection in result.injections:
                     runtime.inject_context(
                         injection.content,
@@ -1424,3 +1445,96 @@ class PluginContext:  # pylint: disable=protected-access
         from ._apps import register
 
         return register(self, app)
+
+    def register_sealed_codec(
+        self,
+        codec_id: str,
+        rehydrate: Callable[..., object],
+        *,
+        seal_slice: Callable[..., object] | None = None,
+        workspace_id: str = "",
+        timeout: float = 30.0,
+    ) -> Registration:
+        """Register a reversible sealed-payload codec owned by this plugin."""
+        from .hooks import SealedRehydrateContext
+        from ..runtime.sealed_payload import sealed_payload_registry
+
+        self._guard()
+        norm_codec = codec_id.strip() if isinstance(codec_id, str) else ""
+        if not norm_codec or ":" in norm_codec or not callable(rehydrate):
+            raise SDKError(
+                "Sealed codec requires a valid codec_id and callable handler",
+            )
+        if seal_slice is not None and not callable(seal_slice):
+            raise SDKError(
+                "Sealed codec seal_slice must be callable when provided",
+            )
+        if timeout <= 0:
+            raise SDKError("Sealed codec timeout must be positive")
+        admitted = True
+
+        async def _invoke_with_ctx(fn, rctx, *args):
+            if not admitted:
+                raise StaleContextError(
+                    f"Sealed codec {norm_codec!r} has been released",
+                )
+            deadline = asyncio.get_running_loop().time() + timeout
+            async with self._invocation(
+                workspace_id=rctx.workspace_id,
+                session_id=rctx.session_id,
+                deadline=deadline,
+            ) as base:
+                pub_ctx = SealedRehydrateContext(
+                    **{f.name: getattr(base, f.name) for f in fields(base)},
+                    active_modes=rctx.active_modes,
+                    source=rctx.source,
+                )
+                return await asyncio.wait_for(
+                    self._call(fn, pub_ctx, *args),
+                    timeout=timeout,
+                )
+
+        async def _rehydrate(envelope: str, rctx):
+            return await _invoke_with_ctx(rehydrate, rctx, envelope)
+
+        async def _seal_slice(envelope: str, start: int, end: int, rctx):
+            if seal_slice is None:
+                return envelope
+            return await _invoke_with_ctx(
+                seal_slice,
+                rctx,
+                envelope,
+                start,
+                end,
+            )
+
+        token = sealed_payload_registry.register(
+            norm_codec,
+            _rehydrate,
+            seal_slice=_seal_slice if seal_slice is not None else None,
+            owner_id=self.plugin_id,
+            workspace_id=workspace_id,
+        )
+
+        def release():
+            nonlocal admitted
+            admitted = False
+            sealed_payload_registry.unregister(
+                norm_codec,
+                workspace_id=workspace_id,
+                expected=token,
+            )
+
+        try:
+            self._instance.record_runtime(
+                f"sdk:sealed_codec:{norm_codec}",
+                release,
+            )
+        except Exception:
+            release()
+            raise
+        return Registration(
+            release,
+            owner=self.resources.owner,
+            description=f"sealed_codec:{norm_codec}",
+        )

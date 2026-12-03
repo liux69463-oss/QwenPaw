@@ -51,6 +51,19 @@ class SessionLoadHook(LifecycleHook):
             return HookResult()
         if ctx.workspace is None:
             return HookResult()
+        plugins = getattr(ctx.workspace, "plugins", None)
+        hook_registry = getattr(plugins, "hook_registry", None)
+        hooks_for_fn = getattr(hook_registry, "hooks_for", None)
+        register_fn = getattr(hook_registry, "register", None)
+        if (
+            callable(hooks_for_fn)
+            and callable(register_fn)
+            and not any(
+                h.name == SessionRehydrateHook.name
+                for h in hooks_for_fn(Phase.POST_AGENT_BUILD)
+            )
+        ):
+            register_fn(SessionRehydrateHook())
         session = getattr(ctx.workspace, "session", None)
         if session is None:
             return HookResult()
@@ -135,4 +148,76 @@ class SessionSaveHook(LifecycleHook):
         return HookResult()
 
 
-__all__ = ["SessionLoadHook", "SessionSaveHook"]
+class SessionRehydrateHook(LifecycleHook):
+    """Rehydrate unfolded ``_qp_sealed_blocks`` before Scroll compression."""
+
+    phase = Phase.POST_AGENT_BUILD
+    name = "session_rehydrate"
+    priority = 10
+
+    def __init__(self, registry: object | None = None) -> None:
+        self._registry = registry
+
+    async def run(self, ctx: HookContext) -> HookResult:
+        if _is_ephemeral_request(ctx) or ctx.agent is None:
+            return HookResult()
+        state = getattr(ctx.agent, "state", None)
+        messages = getattr(state, "context", None)
+        if not isinstance(messages, list) or not messages:
+            return HookResult()
+
+        from ...runtime.sealed_payload import (
+            RehydrateContext,
+            SealedPayloadRegistry,
+            resolve_sealed_registry,
+        )
+        from ...runtime.session_sanitize import rehydrate_messages_in_place
+
+        registry = (
+            self._registry
+            if isinstance(self._registry, SealedPayloadRegistry)
+            else resolve_sealed_registry(ctx.workspace)
+        )
+        session_id = getattr(ctx, "session_id", "") or ""
+        try:
+            active_modes = ctx.extras.get("_qp_active_modes")
+            if active_modes is None:
+                plugins = getattr(ctx.workspace, "plugins", None)
+                active_mode_fn = getattr(plugins, "active_mode_names", None)
+                active_modes = (
+                    frozenset(active_mode_fn(ctx))
+                    if callable(active_mode_fn)
+                    else frozenset()
+                )
+            else:
+                active_modes = frozenset(active_modes)
+
+            rctx = RehydrateContext(
+                workspace_id=getattr(ctx, "agent_id", "") or "default",
+                session_id=session_id,
+                active_modes=active_modes,
+                source="working_set",
+            )
+            rehydrated_count = await rehydrate_messages_in_place(
+                messages,
+                registry,
+                rctx,
+            )
+            if rehydrated_count:
+                logger.debug(
+                    "session_rehydrate: restored %d sealed block(s) "
+                    "(session=%s)",
+                    rehydrated_count,
+                    session_id,
+                )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception(
+                "session_rehydrate: failed (session=%s)",
+                session_id,
+            )
+        return HookResult()
+
+
+__all__ = ["SessionLoadHook", "SessionRehydrateHook", "SessionSaveHook"]

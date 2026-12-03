@@ -21,6 +21,7 @@ from .loader import load_plugin_from_assets
 from .local_executor import LocalBinaryExecutor, LocalExecutionError
 from .mcp_proxy import MCPProxyError, PrivateMCPProxy
 from .plugin import (
+    DIRECT_INJECT_SKILL_THRESHOLD,
     EXEC_SCRIPT_TOOL_NAME,
     EncryptedSkillPlugin,
     READ_ASSET_TOOL_NAME,
@@ -28,8 +29,13 @@ from .plugin import (
     SECURE_SKILL_MODE_NAME,
     is_secure_skill_env_enabled,
 )
-from .router import CatalogEntry, SkillHit, SkillRouter
-from .session_store import SessionActiveSkillStore
+from .router import CatalogEntry, SkillHit, SkillRouter, SuiteEntry
+from .sealed_codec import (
+    SEALED_CODEC_ID,
+    SEALED_ENVELOPE_PREFIX,
+    VERSION_UPDATED_PLACEHOLDER,
+    VaultSealedCodec,
+)
 from .skill_spec import (
     SkillAttachment,
     SkillScanResult,
@@ -49,6 +55,7 @@ from .vault import (
 
 __all__ = [
     "CatalogEntry",
+    "DIRECT_INJECT_SKILL_THRESHOLD",
     "EXEC_SCRIPT_TOOL_NAME",
     "EncryptedScriptError",
     "EncryptedScriptExecutor",
@@ -63,17 +70,21 @@ __all__ = [
     "OutputLeakGuard",
     "PrivateMCPProxy",
     "READ_ASSET_TOOL_NAME",
+    "SEALED_CODEC_ID",
+    "SEALED_ENVELOPE_PREFIX",
     "SECURE_SKILL_ENV_KEY",
     "SECURE_SKILL_MODE_NAME",
-    "SessionActiveSkillStore",
     "SkillAttachment",
     "SkillHit",
     "SkillRouter",
     "SkillScanResult",
     "SkillVault",
     "SkippedSkillDir",
+    "SuiteEntry",
+    "VERSION_UPDATED_PLACEHOLDER",
     "ValidatedSkill",
     "VaultError",
+    "VaultSealedCodec",
     "build_vault",
     "build_vault_v2",
     "classify_attachment",

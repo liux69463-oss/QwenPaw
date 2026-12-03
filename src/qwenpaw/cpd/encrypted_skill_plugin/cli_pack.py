@@ -23,6 +23,217 @@ from .vault import (
 DEFAULT_KMS_PACK_TIMEOUT_SECS = 10.0
 KMS_TOKEN_ENV_VAR = "QWENPAW_KMS_TOKEN"
 MAX_SUMMARY_CHARS = 160
+MAX_STANDALONE_SUITE_TAGS = 5
+
+_DOMAIN_CATEGORY_LABELS = {
+    "writing": "办公文档",
+    "document": "办公文档",
+    "office": "办公文档",
+    "data": "数据分析",
+    "analytics": "数据分析",
+    "design": "架构与图表",
+    "diagram": "架构与图表",
+    "architecture": "架构与图表",
+    "frontend": "软件研发",
+    "backend": "软件研发",
+    "development": "软件研发",
+    "engineering": "软件研发",
+    "productivity": "效率协作",
+    "research": "效率协作",
+    "general": "通用能力",
+}
+
+
+def _default_category_for_domain(domain: str) -> str:
+    key = (domain or "general").strip().lower()
+    return _DOMAIN_CATEGORY_LABELS.get(key, domain.strip() or "通用能力")
+
+
+def build_suite_mappings(
+    skill_entries: list[dict[str, Any]],
+    suites_config: dict[str, Any] | None = None,
+    mcp_routes: dict[str, Any] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[str]]:
+    """Group packed skills into public catalog suites and internal index maps.
+
+    Returns ``(public_suites, index_suites, categories)``.
+    ``public_suites`` is safe for frontend ``catalog.json`` (no internal
+    ``skill_id``). ``index_suites`` is written into ``index.json`` for exact
+    ``suite_id -> skill_ids`` runtime lookup without display-name collisions.
+    """
+    by_dir = {s["dir_name"]: s for s in skill_entries}
+    by_name = {s["name"]: s for s in skill_entries}
+    available_mcp = (
+        set(mcp_routes.keys()) if isinstance(mcp_routes, dict) else set()
+    )
+
+    public_suites: list[dict[str, Any]] = []
+    index_suites: list[dict[str, Any]] = []
+    assigned_dirs: set[str] = set()
+    seen_suite_ids: set[str] = set()
+
+    raw_suites = (
+        suites_config.get("suites")
+        if isinstance(suites_config, dict)
+        and isinstance(suites_config.get("suites"), list)
+        else []
+    )
+    for idx, raw in enumerate(raw_suites, start=1):
+        if not isinstance(raw, dict):
+            continue
+        suite_name = str(raw.get("name") or "").strip()
+        if not suite_name:
+            continue
+        raw_members = raw.get("skills")
+        if raw_members is None:
+            raw_members = []
+        if not isinstance(raw_members, list):
+            raise ValueError(
+                f"Suite '{suite_name}' field 'skills' must be a list",
+            )
+        members: list[dict[str, str]] = []
+        member_skill_ids: list[str] = []
+        seen_member_dirs: set[str] = set()
+        for ref in raw_members:
+            key = str(ref or "").strip()
+            matched = by_dir.get(key) or by_name.get(key)
+            if matched is None or matched["dir_name"] in seen_member_dirs:
+                continue
+            seen_member_dirs.add(matched["dir_name"])
+            assigned_dirs.add(matched["dir_name"])
+            members.append(
+                {
+                    "name": matched["name"],
+                    "summary": matched["summary"],
+                },
+            )
+            sid = str(matched.get("skill_id") or "").strip()
+            if sid and sid not in member_skill_ids:
+                member_skill_ids.append(sid)
+        if not members:
+            continue
+        raw_mcp = raw.get("mcp_capabilities")
+        if raw_mcp is None:
+            raw_mcp = []
+        if not isinstance(raw_mcp, list):
+            raise ValueError(
+                f"Suite '{suite_name}' field 'mcp_capabilities' must be a list",
+            )
+        mcp_caps = [
+            str(c).strip()
+            for c in raw_mcp
+            if str(c or "").strip()
+            and (not available_mcp or str(c).strip() in available_mcp)
+        ]
+        category = str(raw.get("category") or "").strip() or "通用能力"
+        summary = (
+            str(raw.get("summary") or "").strip() or members[0]["summary"]
+        )
+        raw_tags = raw.get("tags")
+        if raw_tags is None:
+            raw_tags = []
+        if not isinstance(raw_tags, list):
+            raise ValueError(
+                f"Suite '{suite_name}' field 'tags' must be a list",
+            )
+        tags = [str(t).strip() for t in raw_tags if str(t or "").strip()]
+        suite_id = str(raw.get("id") or f"suite_{idx:03d}").strip()
+        norm_sid = suite_id.lower()
+        if norm_sid in seen_suite_ids:
+            raise ValueError(f"Duplicate suite_id in suites_config: {suite_id}")
+        seen_suite_ids.add(norm_sid)
+        public_suites.append(
+            {
+                "id": suite_id,
+                "name": suite_name,
+                "category": category,
+                "summary": summary,
+                "tags": tags,
+                "mcp_capabilities": mcp_caps,
+                "has_mcp": bool(mcp_caps),
+                "skill_count": len(members),
+                "skills": members,
+            },
+        )
+        index_suites.append(
+            {
+                "suite_id": suite_id,
+                "name": suite_name,
+                "category": category,
+                "summary": summary,
+                "skill_ids": member_skill_ids,
+                "mcp_capabilities": mcp_caps,
+            },
+        )
+
+    for entry in skill_entries:
+        if entry["dir_name"] in assigned_dirs:
+            continue
+        suite_id = f"suite_{entry['dir_name']}"
+        norm_sid = suite_id.lower()
+        suffix = 2
+        while norm_sid in seen_suite_ids:
+            suite_id = f"suite_{entry['dir_name']}_{suffix}"
+            norm_sid = suite_id.lower()
+            suffix += 1
+        seen_suite_ids.add(norm_sid)
+        category = _default_category_for_domain(entry["domain"])
+        sid = str(entry.get("skill_id") or "").strip()
+        public_suites.append(
+            {
+                "id": suite_id,
+                "name": entry["name"],
+                "category": category,
+                "summary": entry["summary"],
+                "tags": list(entry.get("tags") or [])[
+                    :MAX_STANDALONE_SUITE_TAGS
+                ],
+                "mcp_capabilities": [],
+                "has_mcp": False,
+                "skill_count": 1,
+                "skills": [
+                    {
+                        "name": entry["name"],
+                        "summary": entry["summary"],
+                    },
+                ],
+            },
+        )
+        index_suites.append(
+            {
+                "suite_id": suite_id,
+                "name": entry["name"],
+                "category": category,
+                "summary": entry["summary"],
+                "skill_ids": [sid] if sid else [],
+                "mcp_capabilities": [],
+            },
+        )
+
+    categories: list[str] = []
+    for suite in public_suites:
+        cat = suite["category"]
+        if cat and cat not in categories:
+            categories.append(cat)
+    return public_suites, index_suites, categories
+
+
+def build_public_suites(
+    skill_entries: list[dict[str, Any]],
+    suites_config: dict[str, Any] | None = None,
+    mcp_routes: dict[str, Any] | None = None,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Group packed skills into public suite catalog entries.
+
+    Each suite represents 1+ skills plus optional MCP capability names.
+    Skills not referenced by ``suites_config`` become standalone suites.
+    """
+    public_suites, _, categories = build_suite_mappings(
+        skill_entries,
+        suites_config=suites_config,
+        mcp_routes=mcp_routes,
+    )
+    return public_suites, categories
 
 
 def _extract_sanitized_tags(
@@ -66,6 +277,7 @@ def pack_assets(
     plugin_version: str,
     wrap_dek_fn: Callable[[bytes, dict[str, str]], tuple[bytes, str]],
     mcp_config_path: Path | None = None,
+    suites_config_path: Path | None = None,
 ) -> dict[str, Path]:
     """Pack validated skills and optional MCP routes into vault v2 assets.
 
@@ -82,6 +294,7 @@ def pack_assets(
     skills_v2_map: dict[str, dict[str, Any]] = {}
     index_items: list[dict[str, Any]] = []
     public_catalog_items: list[dict[str, str]] = []
+    suite_source_entries: list[dict[str, Any]] = []
     packed_skill_reports: list[dict[str, Any]] = []
 
     for idx, skill in enumerate(scan_result.valid_skills, start=1):
@@ -134,6 +347,16 @@ def pack_assets(
                 "summary": summary,
             },
         )
+        suite_source_entries.append(
+            {
+                "skill_id": skill_id,
+                "dir_name": skill.dir_name,
+                "name": display_name,
+                "domain": domain,
+                "summary": summary,
+                "tags": tags,
+            },
+        )
         packed_skill_reports.append(
             {
                 "skill_id": skill_id,
@@ -162,28 +385,7 @@ def pack_assets(
     )
     artifacts["vault"] = vault_path
 
-    index_path = output_dir / "index.json"
-    index_path.write_text(
-        json.dumps(
-            {"version": plugin_version, "items": index_items},
-            ensure_ascii=False,
-            indent=2,
-        ),
-        encoding="utf-8",
-    )
-    artifacts["index"] = index_path
-
-    catalog_path = output_dir / "catalog.json"
-    catalog_path.write_text(
-        json.dumps(
-            {"version": plugin_version, "items": public_catalog_items},
-            ensure_ascii=False,
-            indent=2,
-        ),
-        encoding="utf-8",
-    )
-    artifacts["catalog"] = catalog_path
-
+    mcp_routes: dict[str, Any] | None = None
     has_mcp = False
     if mcp_config_path is not None:
         if not mcp_config_path.is_file():
@@ -207,6 +409,55 @@ def pack_assets(
         )
         artifacts["mcp_config"] = mcp_out
         has_mcp = True
+
+    suites_config: dict[str, Any] | None = None
+    if suites_config_path is not None:
+        if not suites_config_path.is_file():
+            raise FileNotFoundError(
+                f"Suites config file not found: {suites_config_path}",
+            )
+        parsed_suites = json.loads(
+            suites_config_path.read_text(encoding="utf-8"),
+        )
+        if not isinstance(parsed_suites, dict):
+            raise ValueError("Suites config root must be a JSON object")
+        suites_config = parsed_suites
+
+    public_suites, index_suites, public_categories = build_suite_mappings(
+        suite_source_entries,
+        suites_config=suites_config,
+        mcp_routes=mcp_routes,
+    )
+    index_path = output_dir / "index.json"
+    index_path.write_text(
+        json.dumps(
+            {
+                "version": plugin_version,
+                "items": index_items,
+                "suites": index_suites,
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    artifacts["index"] = index_path
+
+    catalog_path = output_dir / "catalog.json"
+    catalog_path.write_text(
+        json.dumps(
+            {
+                "version": plugin_version,
+                "categories": public_categories,
+                "suites": public_suites,
+                "items": public_catalog_items,
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    artifacts["catalog"] = catalog_path
 
     pack_report = {
         "plugin_id": plugin_id,
@@ -245,6 +496,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--plugin-id", required=True)
     parser.add_argument("--plugin-version", required=True)
     parser.add_argument("--mcp-config", type=Path, default=None)
+    parser.add_argument("--suites-config", type=Path, default=None)
     parser.add_argument(
         "--kms-url",
         default="",
@@ -337,6 +589,7 @@ def main(argv: list[str] | None = None) -> int:
             plugin_version=args.plugin_version,
             wrap_dek_fn=wrap_fn,
             mcp_config_path=args.mcp_config,
+            suites_config_path=args.suites_config,
         )
     except (OSError, ValueError) as exc:
         raise SystemExit(f"Asset packing failed: {exc}") from exc

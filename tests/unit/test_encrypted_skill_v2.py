@@ -98,6 +98,10 @@ def _make_sample_skills_root(root: Path) -> Path:
 
 def test_skill_spec_classification_and_strict_scan(tmp_path: Path) -> None:
     assert classify_attachment("scripts/run.py") == "script"
+    assert classify_attachment("scripts/render.ts") == "script"
+    assert classify_attachment("references/render_excalidraw.py") == "script"
+    assert classify_attachment("eval.sh") == "script"
+    assert classify_attachment("templates/generator_template.js") == "asset"
     assert classify_attachment("scripts/run_test.py") == "ignore"
     assert classify_attachment("references/guide.md") == "doc"
     assert classify_attachment("forms.md") == "doc"

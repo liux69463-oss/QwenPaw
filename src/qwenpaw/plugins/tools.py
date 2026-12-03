@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 from dataclasses import dataclass, field
 from typing import (
     Any,
@@ -34,6 +35,29 @@ class ToolResult:
     @classmethod
     def text(cls, text: str, *, is_error: bool = False) -> ToolResult:
         return cls((ContentBlock(text=text),), is_error=is_error)
+
+    @classmethod
+    def sealed_text(
+        cls,
+        text: str,
+        *,
+        envelope: str,
+        public_hint: str = "",
+        block_id: str = "",
+    ) -> ToolResult:
+        """Create a single-block result marked for reversible dehydration."""
+        resolved_id = block_id or f"text_{uuid.uuid4().hex}"
+        spec: dict[str, Any] = {"envelope": envelope}
+        if public_hint:
+            spec["public_hint"] = public_hint
+        return cls(
+            (ContentBlock(id=resolved_id, text=text),),
+            is_error=False,
+            metadata={
+                "_qp_no_persist": True,
+                "_qp_sealed_blocks": {resolved_id: spec},
+            },
+        )
 
 
 @dataclass(frozen=True)

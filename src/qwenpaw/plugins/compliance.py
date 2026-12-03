@@ -70,6 +70,8 @@ PUBLIC_API = MappingProxyType(
             "HookContext",
             "HookResult",
             "ContextInjection",
+            "SealedUserBlock",
+            "SealedRehydrateContext",
         ),
         "qwenpaw.plugins.prompts": ("PromptSpec",),
         "qwenpaw.plugins.modes": ("ModeSpec", "ModeContext"),

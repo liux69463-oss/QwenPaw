@@ -46,7 +46,13 @@ IGNORED_FILE_NAMES = frozenset(
 
 IGNORED_FILE_SUFFIXES = frozenset({".pyc", ".pyo", ".pyd", ".so", ".dylib"})
 
-SCRIPT_SUFFIXES = frozenset({".py", ".sh", ".bash", ".js", ".mjs", ".cjs"})
+SCRIPT_SUFFIXES = frozenset(
+    {".py", ".sh", ".bash", ".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"},
+)
+
+NON_SCRIPT_DIR_NAMES = frozenset(
+    {"templates", "template", "assets", "examples", "fixtures", "samples"},
+)
 
 DOC_SUFFIXES = frozenset(
     {
@@ -140,7 +146,11 @@ def classify_attachment(rel_path: str) -> str:
     if _is_ignored_file(parts):
         return "ignore"
     suffix = Path(parts[-1]).suffix.lower()
-    if parts[0] == "scripts" and suffix in SCRIPT_SUFFIXES:
+    if suffix in SCRIPT_SUFFIXES and (
+        parts[0] == "scripts"
+        or len(parts) == 1
+        or parts[0].lower() not in NON_SCRIPT_DIR_NAMES
+    ):
         return "script"
     if suffix in DOC_SUFFIXES or parts[-1].lower().startswith("requirements"):
         return "doc"

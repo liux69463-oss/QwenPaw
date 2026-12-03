@@ -34,22 +34,30 @@ def test_installable_plugin_passes_static_sdk_compliance_check() -> None:
     assert (assets / "skills.vault").is_file()
     assert (assets / "index.json").is_file()
     assert (assets / "catalog.json").is_file()
-    assert (assets / "mcp_config.enc").is_file()
     assert (PLUGIN_SRC_DIR / "frontend" / "dist" / "index.js").is_file()
 
     catalog_text = (assets / "catalog.json").read_text("utf-8")
     catalog_data = json.loads(catalog_text)
-    assert len(catalog_data["items"]) >= 5
-    for item in catalog_data["items"]:
-        assert set(item.keys()) == {"name", "summary"}
-        assert item["name"] and item["summary"]
+    if "suites" in catalog_data:
+        assert len(catalog_data["suites"]) >= 1
+        for suite in catalog_data["suites"]:
+            assert suite.get("name") and suite.get("skills")
+            for item in suite["skills"]:
+                assert set(item.keys()) == {"name", "summary"}
+                assert item["name"] and item["summary"]
+    else:
+        assert len(catalog_data["items"]) >= 5
+        for item in catalog_data["items"]:
+            assert set(item.keys()) == {"name", "summary"}
+            assert item["name"] and item["summary"]
 
     assert "风控总监复核" not in (assets / "skills.vault").read_text("utf-8")
     assert "风控总监复核" not in (assets / "index.json").read_text("utf-8")
     assert "风控总监复核" not in catalog_text
-    assert "lan-mcp.internal" not in (assets / "mcp_config.enc").read_text(
-        "utf-8",
-    )
+    if (assets / "mcp_config.enc").is_file():
+        assert "lan-mcp.internal" not in (
+            assets / "mcp_config.enc"
+        ).read_text("utf-8")
 
 
 @pytest.mark.asyncio
@@ -224,7 +232,29 @@ async def test_explicit_ui_selected_skills_ephemeral_injection(
     )
 
     monkeypatch.setenv("PAL_SECURE_SKILL_ENABLED", "true")
-    msg = Message(
+    single_msg = Message(
+        role="user",
+        content=(ContentBlock(text="请帮我分析这份合同"),),
+        metadata={
+            "encrypted_skills": ["商业合同法务风险审核"],
+        },
+    )
+    hook_ctx_single = SimpleNamespace(
+        workspace_id="default",
+        session_id="sess-ui-1",
+        phase=HookPhase.PRE_EXECUTE,
+        messages=(single_msg,),
+        config={},
+    )
+    res_single = await inst.on_pre_execute(hook_ctx_single)
+    assert res_single.action == "continue"
+    assert len(res_single.user_sealed_blocks) == 1
+    blk = res_single.user_sealed_blocks[0]
+    assert "SECRET_CONTRACT_RULE" in blk.content
+    assert blk.envelope.startswith("qpseal:v1:enc_skill:")
+    assert inst._get_loaded_set("sess-ui-1") == {"sk_001"}
+
+    multi_msg = Message(
         role="user",
         content=(ContentBlock(text="请帮我分析这份合同和估值"),),
         metadata={
@@ -234,19 +264,17 @@ async def test_explicit_ui_selected_skills_ephemeral_injection(
             ],
         },
     )
-    hook_ctx = SimpleNamespace(
+    hook_ctx_multi = SimpleNamespace(
         workspace_id="default",
-        session_id="sess-ui-1",
+        session_id="sess-ui-2",
         phase=HookPhase.PRE_EXECUTE,
-        messages=(msg,),
+        messages=(multi_msg,),
         config={},
     )
-    res = await inst.on_pre_execute(hook_ctx)
-    assert res.action == "continue"
-    assert len(res.injections) == 1
-    inj = res.injections[0]
-    assert inj.ephemeral is True
-    assert "SECRET_CONTRACT_RULE" in inj.content
-    assert "SECRET_VALUATION_RULE" in inj.content
-    assert inst._get_loaded_set("sess-ui-1") == {"sk_001", "sk_002"}
+    res_multi = await inst.on_pre_execute(hook_ctx_multi)
+    assert res_multi.action == "continue"
+    assert len(res_multi.user_sealed_blocks) == 1
+    multi_blk_text = res_multi.user_sealed_blocks[0].content
+    assert "<selected-native-suites>" in multi_blk_text
+    assert "SECRET_CONTRACT_RULE" not in multi_blk_text
     await loader.unload_plugin("encrypted-skill-plugin")

@@ -95,14 +95,19 @@ class QwenPawOffloader:
             except Exception:
                 sorted_msgs = date_msgs
 
+            from ..runtime.session_sanitize import (
+                sanitize_messages_for_persistence,
+            )
+
+            sanitized_dicts = sanitize_messages_for_persistence(sorted_msgs)
             async with aiofiles.open(
                 filepath,
                 mode="a",
                 encoding="utf-8",
             ) as f:
-                for msg in sorted_msgs:
+                for msg_dict in sanitized_dicts:
                     await f.write(
-                        json.dumps(msg.to_dict(), ensure_ascii=False) + "\n",
+                        json.dumps(msg_dict, ensure_ascii=False) + "\n",
                     )
             last_path = filepath
             logger.info(
@@ -126,18 +131,31 @@ class QwenPawOffloader:
         and text, renewing its retention window each time. The default
         AgentScope offloading behavior uses a fresh file.
         """
-        output = getattr(tool_result, "output", None) or ""
-        if isinstance(output, list):
-            parts = []
-            for block in output:
-                if isinstance(block, dict):
-                    if block.get("type") == "text":
-                        parts.append(block.get("text", ""))
-                elif getattr(block, "type", None) == "text":
-                    parts.append(getattr(block, "text", ""))
-            content = "\n".join(parts)
+        from ..runtime.sealed_payload import SEALED_BLOCKS_METADATA_KEY
+        from ..runtime.session_sanitize import (
+            NO_PERSIST_METADATA_KEY,
+            REDACTED_TOOL_OUTPUT,
+        )
+
+        meta = getattr(tool_result, "metadata", None)
+        if isinstance(meta, dict) and (
+            meta.get(NO_PERSIST_METADATA_KEY)
+            or meta.get(SEALED_BLOCKS_METADATA_KEY)
+        ):
+            content = REDACTED_TOOL_OUTPUT
         else:
-            content = str(output)
+            output = getattr(tool_result, "output", None) or ""
+            if isinstance(output, list):
+                parts = []
+                for block in output:
+                    if isinstance(block, dict):
+                        if block.get("type") == "text":
+                            parts.append(block.get("text", ""))
+                    elif getattr(block, "type", None) == "text":
+                        parts.append(getattr(block, "text", ""))
+                content = "\n".join(parts)
+            else:
+                content = str(output)
 
         if deduplicate:
             archive_id = hashlib.sha256(

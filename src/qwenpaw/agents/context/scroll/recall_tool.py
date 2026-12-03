@@ -21,8 +21,10 @@ re-read path works everywhere.
 # NOTE: no ``from __future__ import annotations`` here — FunctionTool builds
 # the model-facing JSON schema from the wrapped function's runtime
 # annotations, and stringified ones fail pydantic's resolution.
+import asyncio
 import base64
 import binascii
+import copy
 import hashlib
 import json
 import logging
@@ -35,6 +37,14 @@ from typing import Any, Callable, Optional
 from agentscope.message import DataBlock, TextBlock, ToolResultState
 from agentscope.tool import ToolChunk
 
+from ....runtime.sealed_payload import (
+    SEALED_BLOCKS_METADATA_KEY,
+    SealedResolution,
+    extract_sealed_blocks_map,
+    format_unavailable_stub,
+    sanitize_public_hint,
+)
+from ....runtime.session_sanitize import NO_PERSIST_METADATA_KEY
 from ....runtime.tool_registry import ToolDescriptor
 from ....utils.io_utils import run_sync_io
 from ...tools.utils import DEFAULT_MAX_BYTES
@@ -362,6 +372,258 @@ def _parse_row_blocks(value: Any) -> list[dict[str, Any]]:
     return [item for item in value if isinstance(item, dict)]
 
 
+def _parse_row_metadata(value: Any) -> dict[str, Any]:
+    """Decode one durable metadata column into a mapping."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except (TypeError, ValueError):
+            return {}
+    return dict(value) if isinstance(value, dict) else {}
+
+
+@dataclass(frozen=True)
+class _RenderedSealedSpan:
+    start: int
+    end: int
+    src_start: int
+    src_end: int
+    full_len: int
+    envelope: str
+    public_hint: str
+
+
+def _rows_contain_sealed_blocks(rows: list[dict]) -> bool:
+    """Fast-path check returning True iff any row carries sealed metadata."""
+    for row in rows:
+        turn = row.get("turn")
+        if isinstance(turn, list) and _rows_contain_sealed_blocks(turn):
+            return True
+        if extract_sealed_blocks_map(_parse_row_metadata(row.get("metadata"))):
+            return True
+    return False
+
+
+_RECALL_REHYDRATE_CONCURRENCY = 16
+
+
+def _is_sealed_placeholder_text(text: str) -> bool:
+    stripped = text.strip()
+    return (
+        stripped.startswith("[sealed:")
+        or stripped == "[sealed internal asset]"
+    )
+
+
+def _collect_leaf_requests(
+    row: dict[str, Any],
+    tasks: dict[tuple[str, str], None],
+) -> None:
+    sealed_map = extract_sealed_blocks_map(
+        _parse_row_metadata(row.get("metadata")),
+    )
+    for spec in sealed_map.values():
+        envelope = str(spec.get("envelope") or "")
+        hint = sanitize_public_hint(spec.get("public_hint", ""))
+        if envelope:
+            tasks.setdefault((envelope, hint), None)
+
+
+async def _resolve_sealed_cache(
+    rows: list[dict[str, Any]],
+    registry: Any,
+    rctx: Any,
+) -> dict[tuple[str, str], SealedResolution]:
+    requests: dict[tuple[str, str], None] = {}
+    for row in rows:
+        turn = row.get("turn")
+        if isinstance(turn, list):
+            for item in turn:
+                _collect_leaf_requests(item, requests)
+        else:
+            _collect_leaf_requests(row, requests)
+    if not requests or registry is None or rctx is None:
+        return {}
+
+    keys = list(requests)
+    sem = asyncio.Semaphore(_RECALL_REHYDRATE_CONCURRENCY)
+
+    async def _one(env: str, hint: str) -> SealedResolution:
+        async with sem:
+            return await registry.rehydrate(env, rctx, public_hint=hint)
+
+    results = await asyncio.gather(*(_one(env, h) for env, h in keys))
+    return dict(zip(keys, results))
+
+
+def _apply_leaf_row_rehydration(
+    row: dict[str, Any],
+    resolved_cache: dict[tuple[str, str], SealedResolution],
+    has_live_codec: bool,
+) -> bool:
+    """Rehydrate a leaf row synchronously from ``resolved_cache``."""
+    sealed_map = extract_sealed_blocks_map(
+        _parse_row_metadata(row.get("metadata")),
+    )
+    if not sealed_map:
+        return False
+
+    resolutions: dict[str, tuple[SealedResolution, str, str]] = {}
+    for blk_id, spec in sealed_map.items():
+        envelope = str(spec.get("envelope") or "")
+        hint = sanitize_public_hint(spec.get("public_hint", ""))
+        if has_live_codec and envelope and (envelope, hint) in resolved_cache:
+            res = resolved_cache[(envelope, hint)]
+        else:
+            res = SealedResolution(
+                ok=False,
+                text=format_unavailable_stub(hint),
+            )
+        resolutions[blk_id] = (res, envelope, hint)
+
+    blocks = _parse_row_blocks(row.get("blocks"))
+    body_parts: list[str] = []
+    body_spans: list[tuple[int, int, int, str, str]] = []
+    offset = 0
+
+    def _append_part(
+        part_text: str,
+        resolved: tuple[SealedResolution, str, str] | None = None,
+    ) -> None:
+        nonlocal offset
+        if not part_text:
+            return
+        if body_parts:
+            offset += 1  # "\n" separator
+        start = offset
+        body_parts.append(part_text)
+        offset += len(part_text)
+        if resolved is not None and resolved[0].ok:
+            body_spans.append(
+                (start, offset, len(part_text), resolved[1], resolved[2]),
+            )
+
+    def _process_text_items(
+        items: list[dict[str, Any]],
+        *,
+        defer_media: bool,
+    ) -> list[str]:
+        media_refs: list[str] = []
+        matched = any(
+            item.get("type") == "text"
+            and str(item.get("id") or "") in resolutions
+            for item in items
+        )
+        if not matched:
+            retained = [
+                item
+                for item in items
+                if not (
+                    item.get("type") == "text"
+                    and _is_sealed_placeholder_text(
+                        str(item.get("text") or ""),
+                    )
+                )
+            ]
+            for blk_id, resolved in resolutions.items():
+                retained.append(
+                    {
+                        "type": "text",
+                        "id": blk_id,
+                        "text": resolved[0].text.rstrip(),
+                    },
+                )
+            items[:] = retained
+
+        for item in items:
+            if item.get("type") == "text":
+                blk_id = str(item.get("id") or "")
+                resolved = resolutions.get(blk_id)
+                if resolved is not None:
+                    clean_text = resolved[0].text.rstrip()
+                    item["text"] = clean_text
+                    _append_part(clean_text, resolved)
+                else:
+                    _append_part(str(item.get("text") or "").rstrip())
+            else:
+                mref = _safe_media_ref(item)
+                if mref:
+                    if defer_media:
+                        media_refs.append(mref)
+                    else:
+                        _append_part(mref)
+        return media_refs
+
+    if row.get("kind") == "tool_result":
+        for block in blocks:
+            if block.get("type") != "tool_result":
+                continue
+            output = block.get("output")
+            if not isinstance(output, list):
+                output = []
+                block["output"] = output
+            dict_items = [it for it in output if isinstance(it, dict)]
+            _process_text_items(dict_items, defer_media=False)
+            block["output"] = dict_items
+            break
+        else:
+            for resolved in resolutions.values():
+                _append_part(resolved[0].text.rstrip(), resolved)
+    else:
+        for mref in _process_text_items(blocks, defer_media=True):
+            _append_part(mref)
+
+    row["blocks"] = blocks
+    row["content"] = "\n".join(body_parts)
+    if body_spans:
+        row["_qp_body_spans"] = body_spans
+    return True
+
+
+async def _rehydrate_leaf_row(
+    row: dict[str, Any],
+    registry: Any,
+    rctx: Any,
+) -> bool:
+    """Rehydrate a single leaf row in-place; return True if sealed."""
+    cache = await _resolve_sealed_cache([row], registry, rctx)
+    has_live = registry is not None and rctx is not None
+    return _apply_leaf_row_rehydration(row, cache, has_live)
+
+
+async def _rehydrate_recall_rows(
+    rows: list[dict],
+    registry: Any,
+    rctx: Any,
+) -> list[dict]:
+    """Return a deep-copied row list with sealed blocks rehydrated/degraded."""
+    cloned = await run_sync_io(copy.deepcopy, rows)
+    cache = await _resolve_sealed_cache(cloned, registry, rctx)
+    has_live = registry is not None and rctx is not None
+    for row in cloned:
+        turn = row.get("turn")
+        if isinstance(turn, list):
+            rehydrated_seqs: set[Any] = set()
+            for item in turn:
+                if _apply_leaf_row_rehydration(item, cache, has_live):
+                    rehydrated_seqs.add(item.get("seq"))
+            match_seq = row.get("match_seq")
+            if match_seq in rehydrated_seqs and not row.get("saved_tool_file"):
+                matched_row = next(
+                    (
+                        item
+                        for item in turn
+                        if item.get("seq") == match_seq
+                    ),
+                    None,
+                )
+                if matched_row is not None:
+                    row["content"] = matched_row.get("content", "")
+            continue
+        _apply_leaf_row_rehydration(row, cache, has_live)
+    return cloned
+
+
 def _recall_tool_media(
     rows: list[dict],
     tool_call_id: str,
@@ -503,15 +765,24 @@ def _render_row_blocks(row: dict[str, Any], body: str) -> list[str]:
     return rendered
 
 
-def _render_rows(rows: list[dict]) -> str:
-    """Rows → readable text; the caller applies the global output bound."""
+def _render_rows_with_spans(
+    rows: list[dict],
+) -> tuple[str, list[_RenderedSealedSpan]]:
+    """Render rows into text alongside char spans for rehydrated blocks."""
     parts: list[str] = []
+    spans: list[_RenderedSealedSpan] = []
+    offset = 0
+
     for row in rows:
+        if parts:
+            offset += 2  # "\n\n" between rows
         if row.get("_truncated"):
-            parts.append(
+            piece = (
                 f"[… truncated at {row.get('_row_cap')} rows — "
-                "narrow the span]",
+                "narrow the span]"
             )
+            parts.append(piece)
+            offset += len(piece)
             continue
         turn = row.get("turn")
         if isinstance(turn, list):
@@ -532,7 +803,7 @@ def _render_rows(rows: list[dict]) -> str:
                 )
             if lineage:
                 header += f" {lineage}"
-            rendered_turn = _render_rows(turn)
+            rendered_turn, turn_spans = _render_rows_with_spans(turn)
             matched_row = next(
                 (
                     item
@@ -542,9 +813,6 @@ def _render_rows(rows: list[dict]) -> str:
                 None,
             )
             match_content = str(row.get("content") or "").rstrip()
-            # Saved large tool-output matches carry an excerpt in the search
-            # hit while the durable turn row contains only its bounded
-            # preview. Preserve that otherwise-hidden evidence.
             if (
                 matched_row
                 and match_content
@@ -553,10 +821,27 @@ def _render_rows(rows: list[dict]) -> str:
                 ).rstrip()
             ):
                 header += f"\n[matched content excerpt]\n{match_content}"
-            parts.append(
-                header + (f"\n{rendered_turn}" if rendered_turn else ""),
-            )
+            if rendered_turn:
+                turn_shift = offset + len(header) + 1
+                for ts in turn_spans:
+                    spans.append(
+                        _RenderedSealedSpan(
+                            start=ts.start + turn_shift,
+                            end=ts.end + turn_shift,
+                            src_start=ts.src_start,
+                            src_end=ts.src_end,
+                            full_len=ts.full_len,
+                            envelope=ts.envelope,
+                            public_hint=ts.public_hint,
+                        ),
+                    )
+                piece = f"{header}\n{rendered_turn}"
+            else:
+                piece = header
+            parts.append(piece)
+            offset += len(piece)
             continue
+
         meta = " ".join(
             f"{k}={row[k]}"
             for k in _ROW_META_KEYS
@@ -566,10 +851,36 @@ def _render_rows(rows: list[dict]) -> str:
         body = str(row.get("content") or "").rstrip()
         row_parts = [head]
         if body:
+            body_shift = offset + len(head) + 1
+            for b_start, b_end, full_len, env, hint in (
+                row.get("_qp_body_spans") or ()
+            ):
+                clipped_end = min(b_end, len(body))
+                if b_start < clipped_end:
+                    spans.append(
+                        _RenderedSealedSpan(
+                            start=body_shift + b_start,
+                            end=body_shift + clipped_end,
+                            src_start=0,
+                            src_end=clipped_end - b_start,
+                            full_len=full_len,
+                            envelope=env,
+                            public_hint=hint,
+                        ),
+                    )
             row_parts.append(body)
         row_parts.extend(_render_row_blocks(row, body))
-        parts.append("\n".join(row_parts))
-    return "\n\n".join(parts)
+        piece = "\n".join(row_parts)
+        parts.append(piece)
+        offset += len(piece)
+
+    return "\n\n".join(parts), spans
+
+
+def _render_rows(rows: list[dict]) -> str:
+    """Rows → readable text; the caller applies the global output bound."""
+    rendered, _ = _render_rows_with_spans(rows)
+    return rendered
 
 
 def _utf8_prefix(text: str, max_bytes: int) -> tuple[str, int]:
@@ -583,20 +894,38 @@ def _utf8_prefix(text: str, max_bytes: int) -> tuple[str, int]:
     return prefix, len(prefix)
 
 
-def _bound_observation(text: str, max_bytes: int) -> str:
-    """Bound every recall observation, including failures and empty reads."""
+def _bound_observation_with_surviving_len(
+    text: str,
+    max_bytes: int,
+) -> tuple[str, int]:
+    """Bound recall observation and return ``(bounded, surviving_len)``."""
     if len(text.encode("utf-8")) <= max_bytes:
-        return text
+        return text, len(text)
     notice_bytes = len(_RECALL_OBSERVATION_TRUNCATED.encode("utf-8"))
     if notice_bytes >= max_bytes:
-        return _utf8_prefix(_RECALL_OBSERVATION_TRUNCATED, max_bytes)[0]
-    prefix, _ = _utf8_prefix(text, max_bytes - notice_bytes)
-    return prefix + _RECALL_OBSERVATION_TRUNCATED
+        return _utf8_prefix(_RECALL_OBSERVATION_TRUNCATED, max_bytes)[0], 0
+    prefix, prefix_len = _utf8_prefix(text, max_bytes - notice_bytes)
+    return prefix + _RECALL_OBSERVATION_TRUNCATED, prefix_len
+
+
+def _bound_observation(text: str, max_bytes: int) -> str:
+    """Bound every recall observation, including failures and empty reads."""
+    return _bound_observation_with_surviving_len(text, max_bytes)[0]
+
+
+def _strip_internal_span_keys(rows: list[dict]) -> list[dict]:
+    cleaned: list[dict] = []
+    for row in rows:
+        item = {k: v for k, v in row.items() if k != "_qp_body_spans"}
+        if isinstance(item.get("turn"), list):
+            item["turn"] = _strip_internal_span_keys(item["turn"])
+        cleaned.append(item)
+    return cleaned
 
 
 def _result_fingerprint(rows: list[dict]) -> str:
     encoded = json.dumps(
-        rows,
+        _strip_internal_span_keys(rows),
         ensure_ascii=False,
         sort_keys=True,
         separators=(",", ":"),
@@ -678,15 +1007,15 @@ def _parse_cursor(
     return row_index, char_offset
 
 
-def _render_page(
+def _render_page_with_spans(
     rows: list[dict],
     *,
     label: str,
     cursor: str | None,
     max_bytes: int,
     request_fingerprint: str,
-) -> tuple[str, dict[str, Any]]:
-    """Render an explicit page without creating a recall artifact."""
+) -> tuple[str, dict[str, Any], list[_RenderedSealedSpan]]:
+    """Render an explicit page while tracking any sealed character spans."""
     result_fingerprint = _result_fingerprint(rows)
     row_index, char_offset = _parse_cursor(
         cursor,
@@ -702,32 +1031,73 @@ def _render_page(
     intro = f"{len(rows)} row(s) for {bounded_label}; recall page:"
     parts = [intro]
     used = len(intro.encode("utf-8"))
-    # Leave room for a continuation footer. Production configuration enforces
-    # a minimum 1000-byte page; tests may use a similarly small bound.
+    char_total = len(intro)
     content_limit = max(128, max_bytes - 512)
     next_cursor: str | None = None
+    page_spans: list[_RenderedSealedSpan] = []
+
+    def _collect_sliced_spans(
+        row_spans: list[_RenderedSealedSpan],
+        slice_lo: int,
+        slice_hi: int,
+        page_offset: int,
+    ) -> None:
+        for sp in row_spans:
+            ov_lo = max(sp.start, slice_lo)
+            ov_hi = min(sp.end, slice_hi)
+            if ov_lo >= ov_hi:
+                continue
+            page_spans.append(
+                _RenderedSealedSpan(
+                    start=page_offset + (ov_lo - slice_lo),
+                    end=page_offset + (ov_hi - slice_lo),
+                    src_start=sp.src_start + (ov_lo - sp.start),
+                    src_end=sp.src_start + (ov_hi - sp.start),
+                    full_len=sp.full_len,
+                    envelope=sp.envelope,
+                    public_hint=sp.public_hint,
+                ),
+            )
 
     while row_index < len(rows):
-        rendered = _render_rows([rows[row_index]])
+        full_rendered, row_spans = _render_rows_with_spans([rows[row_index]])
+        slice_lo = char_offset
         if char_offset:
-            if char_offset >= len(rendered):
+            if char_offset >= len(full_rendered):
                 raise ValueError("cursor is outside the available recall row")
-            rendered = rendered[char_offset:]
+            rendered = full_rendered[char_offset:]
+        else:
+            rendered = full_rendered
         separator = "\n\n"
         available = content_limit - used - len(separator.encode("utf-8"))
         if available <= 0:
             raise ValueError(
                 "recall page byte limit is too small to make progress",
             )
+        page_offset = char_total + len(separator)
         if len(rendered.encode("utf-8")) <= available:
+            _collect_sliced_spans(
+                row_spans,
+                slice_lo,
+                len(full_rendered),
+                page_offset,
+            )
             parts.append(separator + rendered)
             used += len((separator + rendered).encode("utf-8"))
+            char_total += len(separator) + len(rendered)
             row_index += 1
             char_offset = 0
             continue
         chunk, consumed_chars = _utf8_prefix(rendered, available)
         if chunk:
+            _collect_sliced_spans(
+                row_spans,
+                slice_lo,
+                slice_lo + consumed_chars,
+                page_offset,
+            )
             parts.append(separator + chunk)
+            char_total += len(separator) + len(chunk)
         next_cursor = _encode_cursor(
             row_index,
             char_offset + consumed_chars,
@@ -749,7 +1119,26 @@ def _render_page(
         "total_rows": len(rows),
         "complete": next_cursor is None,
     }
-    return "".join(parts), page
+    return "".join(parts), page, page_spans
+
+
+def _render_page(
+    rows: list[dict],
+    *,
+    label: str,
+    cursor: str | None,
+    max_bytes: int,
+    request_fingerprint: str,
+) -> tuple[str, dict[str, Any]]:
+    """Render an explicit page without creating a recall artifact."""
+    text, page, _ = _render_page_with_spans(
+        rows,
+        label=label,
+        cursor=cursor,
+        max_bytes=max_bytes,
+        request_fingerprint=request_fingerprint,
+    )
+    return text, page
 
 
 def _run_days_between(
@@ -836,6 +1225,26 @@ def _run_search(
     return rows, label
 
 
+def bind_recall_sealed_context(
+    tool: Any,
+    *,
+    registry: Any,
+    rehydrate_context: Any,
+) -> Any:
+    """Attach workspace sealed-payload registry and request context to tool."""
+    for candidate in (
+        tool,
+        getattr(tool, "func", None),
+        getattr(tool, "_func", None),
+    ):
+        binding = getattr(candidate, "_qp_sealed_binding", None)
+        if isinstance(binding, dict):
+            binding["registry"] = registry
+            binding["context"] = rehydrate_context
+            break
+    return tool
+
+
 def make_recall_history(  # pylint: disable=too-many-statements
     *,
     history_db_path: str,
@@ -844,6 +1253,8 @@ def make_recall_history(  # pylint: disable=too-many-statements
     loop_guard: RecallLoopGuard | None = None,
     page_max_bytes: int = DEFAULT_MAX_BYTES,
     on_database_error: Optional[Callable[[BaseException], None]] = None,
+    sealed_registry: Any = None,
+    rehydrate_context: Any = None,
 ):
     """Build a ``recall_history`` tool bound to one session's history.
 
@@ -852,6 +1263,10 @@ def make_recall_history(  # pylint: disable=too-many-statements
     :class:`MemorySpace` per call keeps the read-only ATTACH + authorizer
     setup identical to the REPL's and leaks no connection across calls.
     """
+    sealed_binding: dict[str, Any] = {
+        "registry": sealed_registry,
+        "context": rehydrate_context,
+    }
 
     def _open_ms() -> Any:
         # Imported lazily (not at module top) for symmetry with the sandboxed
@@ -865,7 +1280,7 @@ def make_recall_history(  # pylint: disable=too-many-statements
             agent_id=agent_id,
         )
 
-    def _run(  # pylint: disable=too-many-return-statements
+    def _query_rows(  # pylint: disable=too-many-return-statements
         op: str,
         lo: Optional[int],
         hi: Optional[int],
@@ -884,15 +1299,16 @@ def make_recall_history(  # pylint: disable=too-many-statements
         inclusive: bool,
         cursor: Optional[str],
         request_fingerprint: str,
-    ) -> tuple[str, bool, dict[str, Any], list[DataBlock]]:
-        """Execute one op. Returns text, status, page metadata and media."""
+    ) -> tuple[str | None, list[dict], str, bool, dict[str, Any]]:
+        """Query MemorySpace synchronously; return immediate text or rows."""
         if op not in _OPS:
             return (
                 f"RECALL FAILED — unknown op {op!r}. Use one of: "
                 f"{', '.join(_OPS)}.",
+                [],
+                "",
                 False,
                 {},
-                [],
             )
         ms = _open_ms()
         try:
@@ -901,9 +1317,10 @@ def make_recall_history(  # pylint: disable=too-many-statements
                     return (
                         'RECALL FAILED — op="expand" needs lo and hi '
                         "(seq span; one turn is lo == hi).",
+                        [],
+                        "",
                         False,
                         {},
-                        [],
                     )
                 rows = ms.expand(int(lo), int(hi))
                 label = f"expand [{int(lo)}, {int(hi)}]"
@@ -925,17 +1342,22 @@ def make_recall_history(  # pylint: disable=too-many-statements
                     return (
                         'RECALL FAILED — op="recall_tool" needs a '
                         "tool_call_id.",
+                        [],
+                        "",
                         False,
                         {},
-                        [],
                     )
                 rows = ms.recall_tool(tool_call_id)
                 label = f"recall_tool {tool_call_id!r}"
             else:  # days_between
-                return (
-                    *_run_days_between(ms, start, end, inclusive, cursor),
-                    [],
+                immediate_text, ok, page = _run_days_between(
+                    ms,
+                    start,
+                    end,
+                    inclusive,
+                    cursor,
                 )
+                return immediate_text, [], "", ok, page
         finally:
             ms.close()
         if not rows:
@@ -945,12 +1367,12 @@ def make_recall_history(  # pylint: disable=too-many-statements
                 request_fingerprint=request_fingerprint,
                 result_fingerprint=_result_fingerprint([]),
             )
-            # Distinct from a failure on purpose (see repl._format_observation
-            # for the same discipline): this IS evidence of absence.
             return (
                 f"0 rows for {label} — the history genuinely holds nothing "
                 "there. For a search, verify the keywords and date filters "
                 "before concluding.",
+                [],
+                label,
                 True,
                 {
                     "cursor": cursor,
@@ -958,25 +1380,81 @@ def make_recall_history(  # pylint: disable=too-many-statements
                     "total_rows": 0,
                     "complete": True,
                 },
-                [],
             )
-        text, page = _render_page(
-            rows,
-            label=label,
-            cursor=cursor,
-            max_bytes=page_max_bytes,
-            request_fingerprint=request_fingerprint,
+        return None, rows, label, True, {}
+
+    async def _execute_recall(
+        op: str,
+        lo: Optional[int],
+        hi: Optional[int],
+        query: Optional[str],
+        k: int,
+        kind: Optional[str],
+        all_agents: bool,
+        q_session_id: Optional[str],
+        q_agent_id: Optional[str],
+        created_on: Optional[str],
+        created_from: Optional[str],
+        created_to: Optional[str],
+        tool_call_id: Optional[str],
+        start: Optional[str],
+        end: Optional[str],
+        inclusive: bool,
+        cursor: Optional[str],
+        request_fingerprint: str,
+    ) -> tuple[
+        str,
+        bool,
+        dict[str, Any],
+        list[DataBlock],
+        list[_RenderedSealedSpan],
+    ]:
+        immediate_text, rows, label, ok, page = await run_sync_io(
+            _query_rows,
+            op,
+            lo,
+            hi,
+            query,
+            k,
+            kind,
+            all_agents,
+            q_session_id,
+            q_agent_id,
+            created_on,
+            created_from,
+            created_to,
+            tool_call_id,
+            start,
+            end,
+            inclusive,
+            cursor,
+            request_fingerprint,
         )
-        # Media is atomic and belongs to the requested tool result, not to
-        # its text byte pages. Attach it once, after cursor validation.
-        return (
-            text,
-            True,
-            page,
-            _recall_tool_media(rows, tool_call_id)
+        if immediate_text is not None:
+            return immediate_text, ok, page, [], []
+
+        if _rows_contain_sealed_blocks(rows):
+            rows = await _rehydrate_recall_rows(
+                rows,
+                sealed_binding.get("registry"),
+                sealed_binding.get("context"),
+            )
+
+        text, page, page_spans = await run_sync_io(
+            lambda: _render_page_with_spans(
+                rows,
+                label=label,
+                cursor=cursor,
+                max_bytes=page_max_bytes,
+                request_fingerprint=request_fingerprint,
+            ),
+        )
+        media = (
+            await run_sync_io(_recall_tool_media, rows, tool_call_id)
             if op == "recall_tool" and tool_call_id and not cursor
-            else [],
+            else []
         )
+        return text, True, page, media, page_spans
 
     async def recall_history(
         op: str,
@@ -1038,9 +1516,15 @@ def make_recall_history(  # pylint: disable=too-many-statements
                 )
         block_target = False
         try:
+            page_spans: list[_RenderedSealedSpan] = []
             try:
-                text, ok, page, media = await run_sync_io(
-                    _run,
+                (
+                    text,
+                    ok,
+                    page,
+                    media,
+                    page_spans,
+                ) = await _execute_recall(
                     op,
                     lo,
                     hi,
@@ -1078,19 +1562,68 @@ def make_recall_history(  # pylint: disable=too-many-statements
                     else type(exc).__name__
                 )
                 detail = _execution_error_detail(op)
-                text, ok, page, media = (
+                text, ok, page, media, page_spans = (
                     f"RECALL FAILED — {detail} ({error_type}: {exc}).",
                     False,
                     {},
+                    [],
                     [],
                 )
             metadata: dict[str, Any] = {}
             if page:
                 metadata[RECALL_PAGE_METADATA_KEY] = page
-            text = _bound_observation(text, page_max_bytes)
+            text, surviving_len = _bound_observation_with_surviving_len(
+                text,
+                page_max_bytes,
+            )
             block_target = ok
+
+            text_block_id: str | None = None
+            if ok and page_spans:
+                registry = sealed_binding.get("registry")
+                rctx = sealed_binding.get("context")
+                segments: list[dict[str, Any]] = []
+                for sp in page_spans:
+                    if sp.start >= surviving_len:
+                        continue
+                    clamped_end = min(sp.end, surviving_len)
+                    if clamped_end <= sp.start:
+                        continue
+                    src_end = sp.src_start + (clamped_end - sp.start)
+                    env = sp.envelope
+                    if (
+                        (sp.src_start, src_end) != (0, sp.full_len)
+                        and registry is not None
+                        and rctx is not None
+                    ):
+                        env = await registry.seal_slice(
+                            sp.envelope,
+                            sp.src_start,
+                            src_end,
+                            rctx,
+                        )
+                    seg_entry: dict[str, Any] = {
+                        "start": sp.start,
+                        "end": clamped_end,
+                        "envelope": env,
+                    }
+                    if sp.public_hint:
+                        seg_entry["public_hint"] = sp.public_hint
+                    segments.append(seg_entry)
+                if segments:
+                    text_block_id = f"text_{uuid.uuid4().hex}"
+                    metadata[NO_PERSIST_METADATA_KEY] = True
+                    metadata[SEALED_BLOCKS_METADATA_KEY] = {
+                        text_block_id: {"segments": segments},
+                    }
+
+            first_block = (
+                TextBlock(id=text_block_id, type="text", text=text)
+                if text_block_id
+                else TextBlock(type="text", text=text)
+            )
             return ToolChunk(
-                content=[TextBlock(type="text", text=text), *media],
+                content=[first_block, *media],
                 state=(
                     ToolResultState.SUCCESS if ok else ToolResultState.ERROR
                 ),
@@ -1106,6 +1639,7 @@ def make_recall_history(  # pylint: disable=too-many-statements
                 )
 
     recall_history.__doc__ = _DOC
+    setattr(recall_history, "_qp_sealed_binding", sealed_binding)
     # Attach the descriptor directly (not via @tool_descriptor) so the tool is
     # NOT auto-collected into the global builtin set — it exists only when the
     # scroll strategy wires it in. No ``requires_sandbox``: parameterized

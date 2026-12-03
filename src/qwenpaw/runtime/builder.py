@@ -482,6 +482,7 @@ class AgentBuilder:
         extra_tools.extend(driver_tools)
         if not hasattr(ctx, "extras") or ctx.extras is None:
             ctx.extras = {}
+        ctx.extras["_qp_active_modes"] = frozenset(active_modes)
         ctx.extras["driver_prompt_hints"] = driver_prompt_hints
 
         # Model + formatter (built before the toolkit so the scroll context
@@ -535,6 +536,8 @@ class AgentBuilder:
                 agent_id,
                 request_context,
                 governor,
+                workspace=workspace,
+                active_modes=active_modes,
             )
 
         memory_manager = self._get_memory_manager(ctx)
@@ -1231,6 +1234,9 @@ class AgentBuilder:
         agent_id: str,
         request_context: dict[str, Any],
         governor: Any,
+        *,
+        workspace: Any = None,
+        active_modes: Iterable[str] = (),
     ) -> None:
         """Register scroll's recall tools onto ``extra_tools``.
 
@@ -1246,6 +1252,21 @@ class AgentBuilder:
         approval prompt. Omitting it removes that dead-end: the model recalls
         through the structured tool.
         """
+        from ..agents.context.scroll.recall_tool import (
+            bind_recall_sealed_context,
+        )
+        from .sealed_payload import RehydrateContext, resolve_sealed_registry
+
+        bind_recall_sealed_context(
+            scroll.recall_tool,
+            registry=resolve_sealed_registry(workspace),
+            rehydrate_context=RehydrateContext(
+                workspace_id=agent_id,
+                session_id=str(request_context.get("session_id") or "local"),
+                active_modes=frozenset(active_modes),
+                source="recall",
+            ),
+        )
         extra_tools.append(
             self._wrap_tool(
                 scroll.recall_tool,

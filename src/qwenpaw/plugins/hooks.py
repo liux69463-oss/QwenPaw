@@ -28,6 +28,24 @@ class ContextInjection:
 
 
 @dataclass(frozen=True)
+class SealedUserBlock:
+    """Sealed ``TextBlock`` appended to the active turn's ``UserMsg``."""
+
+    content: str
+    envelope: str
+    public_hint: str = ""
+    block_id: str = ""
+
+
+@dataclass(frozen=True)
+class SealedRehydrateContext(ToolContext):
+    """Per-request context supplied to a plugin's sealed-payload codec."""
+
+    active_modes: frozenset[str] = frozenset()
+    source: Literal["working_set", "recall"] = "working_set"
+
+
+@dataclass(frozen=True)
 class HookContext(ToolContext):
     phase: HookPhase = HookPhase.PRE_DISPATCH
     messages: tuple[Message, ...] = ()
@@ -40,6 +58,7 @@ class HookResult:
     message: Message | None = None
     replace_input: tuple[Message, ...] | None = None
     injections: tuple[ContextInjection, ...] = ()
+    user_sealed_blocks: tuple[SealedUserBlock, ...] = ()
 
 
 @dataclass(frozen=True)

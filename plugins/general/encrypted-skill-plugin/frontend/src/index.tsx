@@ -5,8 +5,27 @@ interface SkillCatalogItem {
   summary: string;
 }
 
+interface SuiteCatalogItem {
+  id: string;
+  name: string;
+  category: string;
+  summary: string;
+  tags: string[];
+  mcp_capabilities: string[];
+  has_mcp: boolean;
+  skill_count: number;
+  skills: SkillCatalogItem[];
+}
+
+interface SelectedSuiteRef {
+  id: string;
+  name: string;
+}
+
 interface CatalogPayload {
   version?: string;
+  categories?: string[];
+  suites?: Partial<SuiteCatalogItem>[];
   items?: SkillCatalogItem[];
 }
 
@@ -25,8 +44,10 @@ const PLUGIN_ID = "encrypted-skill-plugin";
 const ROUTE_ID = "encrypted-skill-plugin.skills";
 const ROUTE_PATH = "/encrypted-skills";
 const STYLE_TAG_ID = "encrypted-skill-plugin-catalog-styles";
-const MAX_SELECTED_SKILLS = 5;
+const MAX_SELECTED_SUITES = 3;
+const SELECTED_SUITES_META_KEY = "encrypted_suites";
 const SELECTED_SKILLS_META_KEY = "encrypted_skills";
+const ALL_CATEGORY_KEY = "__all__";
 const SECURE_SKILL_ENV_KEYS = [
   "PAL_SECURE_SKILL_ENABLED",
   "SECURE_SKILL_ENABLED",
@@ -137,11 +158,214 @@ const PAGE_STYLES = `
   border: 1px solid var(--app-border);
   background: var(--app-surface);
   box-shadow: none;
-  transition: background-color 150ms ease;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
   box-sizing: border-box;
 }
-.esp-card:hover {
+.esp-card:hover,
+.esp-card:focus-visible {
   background: var(--app-fill-faint);
+  border-color: var(--app-border-strong);
+  outline: none;
+}
+.esp-category-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+.esp-cat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--app-border);
+  background: var(--app-surface);
+  color: var(--app-text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.esp-cat-pill:hover {
+  background: var(--app-fill-subtle);
+  color: var(--app-text);
+  border-color: var(--app-border-strong);
+}
+.esp-cat-pill[data-active="true"] {
+  background: var(--app-accent-soft);
+  border-color: var(--app-accent-border);
+  color: var(--app-accent);
+}
+.esp-cat-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--app-fill-subtle);
+  color: var(--app-text-tertiary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.esp-cat-pill[data-active="true"] .esp-cat-count {
+  background: var(--app-accent);
+  color: var(--app-surface);
+}
+.esp-card-title-col {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.esp-card-foot {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--app-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.esp-meta-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.esp-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--app-fill-subtle);
+  color: var(--app-text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.esp-tag-accent {
+  background: var(--app-accent-soft);
+  color: var(--app-accent);
+}
+.esp-card-more {
+  font-size: 12px;
+  color: var(--app-text-tertiary);
+}
+.esp-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: var(--app-backdrop, var(--bg-mask));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  box-sizing: border-box;
+}
+.esp-modal {
+  width: 100%;
+  max-width: 680px;
+  max-height: 82vh;
+  border-radius: 12px;
+  border: 1px solid var(--app-border);
+  background: var(--app-surface);
+  color: var(--app-text);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+.esp-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid var(--app-border);
+}
+.esp-modal-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.esp-modal-title {
+  margin: 0 0 4px;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--app-text);
+}
+.esp-modal-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--app-border);
+  background: transparent;
+  color: var(--app-text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.esp-modal-close:hover {
+  background: var(--app-fill-subtle);
+  color: var(--app-text);
+}
+.esp-modal-body {
+  padding: 16px 20px 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.esp-modal-summary {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--app-text-secondary);
+}
+.esp-modal-section-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-text);
+}
+.esp-skill-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.esp-skill-row {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--app-border);
+  background: var(--app-fill-faint);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.esp-skill-row-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-text);
+}
+.esp-skill-row-desc {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--app-text-secondary);
 }
 .esp-card-head {
   display: flex;
@@ -437,6 +661,29 @@ const PAGE_STYLES = `
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.esp-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+.esp-item-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--app-fill-subtle);
+  color: var(--app-text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.esp-item-pill-accent {
+  background: var(--app-accent-soft);
+  color: var(--app-accent);
+}
 .esp-item-summary {
   font-size: 12px;
   line-height: 1.35;
@@ -609,11 +856,11 @@ function CheckIcon() {
   );
 }
 
-/* ── Shared catalog loader & selected-skills store for Chat composer ── */
+/* ── Shared catalog loader & selected-suites store for Chat composer ── */
 type Listener = () => void;
 
-const selectedSkillsStore = (() => {
-  let selected: string[] = [];
+const selectedSuitesStore = (() => {
+  let selected: SelectedSuiteRef[] = [];
   const listeners = new Set<Listener>();
 
   function emit(): void {
@@ -621,7 +868,7 @@ const selectedSkillsStore = (() => {
   }
 
   return {
-    getSelected(): string[] {
+    getSelected(): SelectedSuiteRef[] {
       return selected;
     },
     subscribe(fn: Listener): () => void {
@@ -630,19 +877,19 @@ const selectedSkillsStore = (() => {
         listeners.delete(fn);
       };
     },
-    toggle(name: string): void {
-      if (selected.includes(name)) {
-        selected = selected.filter((item) => item !== name);
+    toggle(suite: SelectedSuiteRef): void {
+      if (selected.some((item) => item.id === suite.id)) {
+        selected = selected.filter((item) => item.id !== suite.id);
         emit();
         return;
       }
-      if (selected.length >= MAX_SELECTED_SKILLS) return;
-      selected = [...selected, name];
+      if (selected.length >= MAX_SELECTED_SUITES) return;
+      selected = [...selected, { id: suite.id, name: suite.name }];
       emit();
     },
-    remove(name: string): void {
-      if (!selected.includes(name)) return;
-      selected = selected.filter((item) => item !== name);
+    remove(id: string): void {
+      if (!selected.some((item) => item.id === id)) return;
+      selected = selected.filter((item) => item.id !== id);
       emit();
     },
     clear(): void {
@@ -682,7 +929,7 @@ const secureSkillEnabledStore = (() => {
 
   function setEnabled(next: boolean): void {
     if (!next) {
-      selectedSkillsStore.clear();
+      selectedSuitesStore.clear();
     }
     if (enabled === next) return;
     enabled = next;
@@ -724,9 +971,107 @@ const secureSkillEnabledStore = (() => {
   };
 })();
 
-async function fetchCatalogItems(
+function normalizeCatalogPayload(data: CatalogPayload): {
+  version: string;
+  categories: string[];
+  suites: SuiteCatalogItem[];
+} {
+  const version = typeof data?.version === "string" ? data.version.trim() : "";
+  const suites: SuiteCatalogItem[] = [];
+  if (Array.isArray(data?.suites) && data.suites.length > 0) {
+    data.suites.forEach((raw, idx) => {
+      if (!raw || typeof raw.name !== "string" || !raw.name.trim()) return;
+      const members = Array.isArray(raw.skills)
+        ? raw.skills
+            .filter(
+              (m): m is SkillCatalogItem =>
+                Boolean(m) &&
+                typeof m.name === "string" &&
+                m.name.trim().length > 0,
+            )
+            .map((m) => ({
+              name: m.name.trim(),
+              summary: typeof m.summary === "string" ? m.summary.trim() : "",
+            }))
+        : [];
+      const mcpCaps = Array.isArray(raw.mcp_capabilities)
+        ? raw.mcp_capabilities
+            .map((c) => String(c || "").trim())
+            .filter(Boolean)
+        : [];
+      const tags = Array.isArray(raw.tags)
+        ? raw.tags.map((t) => String(t || "").trim()).filter(Boolean)
+        : [];
+      suites.push({
+        id:
+          typeof raw.id === "string" && raw.id.trim()
+            ? raw.id.trim()
+            : `suite_${String(idx + 1).padStart(3, "0")}`,
+        name: raw.name.trim(),
+        category:
+          typeof raw.category === "string" && raw.category.trim()
+            ? raw.category.trim()
+            : "通用能力",
+        summary: typeof raw.summary === "string" ? raw.summary.trim() : "",
+        tags,
+        mcp_capabilities: mcpCaps,
+        has_mcp: Boolean(raw.has_mcp || mcpCaps.length > 0),
+        skill_count:
+          typeof raw.skill_count === "number" && raw.skill_count > 0
+            ? raw.skill_count
+            : Math.max(1, members.length),
+        skills:
+          members.length > 0
+            ? members
+            : [
+                {
+                  name: raw.name.trim(),
+                  summary:
+                    typeof raw.summary === "string" ? raw.summary.trim() : "",
+                },
+              ],
+      });
+    });
+  } else {
+    const rawItems = Array.isArray(data?.items) ? data.items : [];
+    rawItems.forEach((entry, idx) => {
+      if (!entry || typeof entry.name !== "string" || !entry.name.trim()) return;
+      const name = entry.name.trim();
+      const summary =
+        typeof entry.summary === "string" ? entry.summary.trim() : "";
+      suites.push({
+        id: `suite_${String(idx + 1).padStart(3, "0")}`,
+        name,
+        category: "通用能力",
+        summary,
+        tags: [],
+        mcp_capabilities: [],
+        has_mcp: false,
+        skill_count: 1,
+        skills: [{ name, summary }],
+      });
+    });
+  }
+
+  const categories: string[] = [];
+  const rawCats = Array.isArray(data?.categories) ? data.categories : [];
+  for (const cat of rawCats) {
+    const trimmed = String(cat || "").trim();
+    if (trimmed && !categories.includes(trimmed)) {
+      categories.push(trimmed);
+    }
+  }
+  for (const s of suites) {
+    if (s.category && !categories.includes(s.category)) {
+      categories.push(s.category);
+    }
+  }
+  return { version, categories, suites };
+}
+
+async function fetchCatalogSuites(
   signal?: AbortSignal,
-): Promise<SkillCatalogItem[]> {
+): Promise<SuiteCatalogItem[]> {
   const url = window.QwenPaw.host.getApiUrl(
     `frontend_plugin/${PLUGIN_ID}/files/assets/catalog.json`,
   );
@@ -735,18 +1080,8 @@ async function fetchCatalogItems(
     throw new Error(`HTTP ${resp.status}`);
   }
   const data = (await resp.json()) as CatalogPayload;
-  const raw = Array.isArray(data?.items) ? data.items : [];
-  return raw
-    .filter(
-      (entry): entry is SkillCatalogItem =>
-        Boolean(entry) &&
-        typeof entry.name === "string" &&
-        entry.name.trim().length > 0,
-    )
-    .map((entry) => ({
-      name: entry.name.trim(),
-      summary: typeof entry.summary === "string" ? entry.summary.trim() : "",
-    }));
+  const { suites } = normalizeCatalogPayload(data);
+  return suites;
 }
 
 function ChatSkillPicker() {
@@ -756,12 +1091,12 @@ function ChatSkillPicker() {
     secureSkillEnabledStore.isEnabled(),
   );
   const [open, setOpen] = useState(false);
-  const [items, setItems] = useState<SkillCatalogItem[]>([]);
+  const [items, setItems] = useState<SuiteCatalogItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadErr, setLoadErr] = useState(false);
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<string[]>(() =>
-    selectedSkillsStore.getSelected(),
+  const [selected, setSelected] = useState<SelectedSuiteRef[]>(() =>
+    selectedSuitesStore.getSelected(),
   );
   const [popoverPos, setPopoverPos] = useState<{
     left: number;
@@ -775,8 +1110,8 @@ function ChatSkillPicker() {
 
   useEffect(() => {
     ensureStyles();
-    const unsubSelected = selectedSkillsStore.subscribe(() => {
-      setSelected(selectedSkillsStore.getSelected());
+    const unsubSelected = selectedSuitesStore.subscribe(() => {
+      setSelected(selectedSuitesStore.getSelected());
     });
     const unsubEnabled = secureSkillEnabledStore.subscribe(() => {
       const next = secureSkillEnabledStore.isEnabled();
@@ -834,7 +1169,7 @@ function ChatSkillPicker() {
     let active = true;
     setLoading(true);
     setLoadErr(false);
-    fetchCatalogItems(controller.signal)
+    fetchCatalogSuites(controller.signal)
       .then((list) => {
         if (active) setItems(list);
       })
@@ -899,40 +1234,51 @@ function ChatSkillPicker() {
     const q = query.trim().toLowerCase();
     if (!q) return items;
     return items.filter(
-      (item) =>
-        item.name.toLowerCase().includes(q) ||
-        item.summary.toLowerCase().includes(q),
+      (suite) =>
+        suite.name.toLowerCase().includes(q) ||
+        suite.summary.toLowerCase().includes(q) ||
+        suite.category.toLowerCase().includes(q) ||
+        suite.tags.some((t) => t.toLowerCase().includes(q)) ||
+        suite.skills.some(
+          (m) =>
+            m.name.toLowerCase().includes(q) ||
+            m.summary.toLowerCase().includes(q),
+        ),
     );
   }, [items, query]);
 
   const copy = zh
     ? {
-        triggerLabel: "技能",
-        searchPlaceholder: "搜索加密技能...",
+        triggerLabel: "原生套件",
+        searchPlaceholder: "搜索套件、分类或包含技能...",
         clearSearch: "清空搜索",
-        loading: "正在加载技能...",
-        loadFailed: "加载技能失败",
-        empty: "暂无可选加密技能",
-        noMatch: "未找到匹配技能",
+        loading: "正在加载原生套件...",
+        loadFailed: "加载原生套件失败",
+        empty: "暂无可选原生套件",
+        noMatch: "未找到匹配套件",
         pickedLabel: "已选",
-        removeSkill: (name: string) => `移除技能 ${name}`,
+        skillCount: (n: number) => `${n} 个技能`,
+        hasMcp: "含 MCP",
+        removeSkill: (name: string) => `移除套件 ${name}`,
       }
     : {
-        triggerLabel: "Skills",
-        searchPlaceholder: "Search encrypted skills...",
+        triggerLabel: "Native Suites",
+        searchPlaceholder: "Search suites, category, or skills...",
         clearSearch: "Clear search",
-        loading: "Loading skills...",
-        loadFailed: "Failed to load skills",
-        empty: "No encrypted skills available",
-        noMatch: "No matching skills",
+        loading: "Loading native suites...",
+        loadFailed: "Failed to load native suites",
+        empty: "No native suites available",
+        noMatch: "No matching suites",
         pickedLabel: "Selected",
-        removeSkill: (name: string) => `Remove skill ${name}`,
+        skillCount: (n: number) => `${n} skill${n === 1 ? "" : "s"}`,
+        hasMcp: "MCP",
+        removeSkill: (name: string) => `Remove suite ${name}`,
       };
 
-  const atLimit = selected.length >= MAX_SELECTED_SKILLS;
+  const atLimit = selected.length >= MAX_SELECTED_SUITES;
 
-  const handleSelectItem = (name: string) => {
-    selectedSkillsStore.toggle(name);
+  const handleSelectItem = (suite: SuiteCatalogItem) => {
+    selectedSuitesStore.toggle({ id: suite.id, name: suite.name });
     setQuery("");
     setOpen(false);
   };
@@ -1001,8 +1347,8 @@ function ChatSkillPicker() {
                   { className: "esp-popover-empty" },
                   items.length === 0 ? copy.empty : copy.noMatch,
                 )
-              : filtered.map((item) => {
-                  const isSelected = selected.includes(item.name);
+              : filtered.map((suite) => {
+                  const isSelected = selected.some((s) => s.id === suite.id);
                   const isDisabled = !isSelected && atLimit;
                   return React.createElement(
                     "button",
@@ -1010,25 +1356,46 @@ function ChatSkillPicker() {
                       type: "button",
                       role: "option",
                       "aria-selected": isSelected,
-                      key: item.name,
+                      key: suite.id,
                       className: "esp-popover-item",
                       "data-selected": isSelected ? "true" : "false",
                       "data-disabled": isDisabled ? "true" : "false",
                       disabled: isDisabled,
-                      onClick: () => handleSelectItem(item.name),
+                      onClick: () => handleSelectItem(suite),
                     },
                     React.createElement(
                       "span",
                       { className: "esp-item-copy" },
                       React.createElement(
                         "span",
-                        { className: "esp-item-name", title: item.name },
-                        item.name,
+                        { className: "esp-item-name", title: suite.name },
+                        suite.name,
                       ),
                       React.createElement(
                         "span",
-                        { className: "esp-item-summary", title: item.summary },
-                        item.summary,
+                        { className: "esp-item-summary", title: suite.summary },
+                        suite.summary,
+                      ),
+                      React.createElement(
+                        "span",
+                        { className: "esp-item-meta" },
+                        React.createElement(
+                          "span",
+                          { className: "esp-item-pill" },
+                          suite.category,
+                        ),
+                        React.createElement(
+                          "span",
+                          { className: "esp-item-pill" },
+                          copy.skillCount(suite.skill_count),
+                        ),
+                        suite.has_mcp
+                          ? React.createElement(
+                              "span",
+                              { className: "esp-item-pill esp-item-pill-accent" },
+                              copy.hasMcp,
+                            )
+                          : null,
                       ),
                     ),
                     isSelected
@@ -1053,21 +1420,25 @@ function ChatSkillPicker() {
             className: "esp-composer-skills-bar",
             "aria-label": copy.triggerLabel,
           },
-          selected.map((name) =>
+          selected.map((ref) =>
             React.createElement(
               "span",
-              { className: "esp-chip", key: name, title: name },
+              { className: "esp-chip", key: ref.id, title: ref.name },
               React.createElement(LockIcon, { size: 11 }),
-              React.createElement("span", { className: "esp-chip-label" }, name),
+              React.createElement(
+                "span",
+                { className: "esp-chip-label" },
+                ref.name,
+              ),
               React.createElement(
                 "button",
                 {
                   type: "button",
                   className: "esp-chip-remove",
-                  "aria-label": copy.removeSkill(name),
+                  "aria-label": copy.removeSkill(ref.name),
                   onClick: (event: ReactNS.MouseEvent) => {
                     event.stopPropagation();
-                    selectedSkillsStore.remove(name);
+                    selectedSuitesStore.remove(ref.id);
                   },
                 },
                 React.createElement(CloseIcon),
@@ -1123,7 +1494,14 @@ function ChatSkillPicker() {
 function EncryptedSkillsPage() {
   const locale = (window.QwenPaw.host.useLocale?.() || "zh").toLowerCase();
   const zh = locale.startsWith("zh");
-  const [items, setItems] = useState<SkillCatalogItem[]>([]);
+  const [suites, setSuites] = useState<SuiteCatalogItem[]>([]);
+  const [categories, setCategories] = useState<string[]>([]);
+  const [catalogVersion, setCatalogVersion] = useState("");
+  const [activeCategory, setActiveCategory] =
+    useState<string>(ALL_CATEGORY_KEY);
+  const [selectedSuite, setSelectedSuite] = useState<SuiteCatalogItem | null>(
+    null,
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -1132,6 +1510,15 @@ function EncryptedSkillsPage() {
   useEffect(() => {
     ensureStyles();
   }, []);
+
+  useEffect(() => {
+    if (!selectedSuite) return;
+    const onKeyDown = (evt: KeyboardEvent) => {
+      if (evt.key === "Escape") setSelectedSuite(null);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [selectedSuite]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -1149,19 +1536,12 @@ function EncryptedSkillsPage() {
           throw new Error(`HTTP ${resp.status}`);
         }
         const data = (await resp.json()) as CatalogPayload;
-        const raw = Array.isArray(data?.items) ? data.items : [];
-        const sanitized = raw
-          .filter(
-            (entry): entry is SkillCatalogItem =>
-              Boolean(entry) &&
-              typeof entry.name === "string" &&
-              entry.name.trim().length > 0,
-          )
-          .map((entry) => ({
-            name: entry.name.trim(),
-            summary: typeof entry.summary === "string" ? entry.summary.trim() : "",
-          }));
-        if (active) setItems(sanitized);
+        const normalized = normalizeCatalogPayload(data);
+        if (active) {
+          setSuites(normalized.suites);
+          setCategories(normalized.categories);
+          setCatalogVersion(normalized.version);
+        }
       } catch (err) {
         if (!active || controller.signal.aborted) return;
         const msg = err instanceof Error ? err.message : String(err);
@@ -1178,37 +1558,233 @@ function EncryptedSkillsPage() {
     };
   }, [reloadSeq]);
 
+  const categoryCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const suite of suites) {
+      counts.set(suite.category, (counts.get(suite.category) || 0) + 1);
+    }
+    return counts;
+  }, [suites]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return items;
-    return items.filter(
-      (item) =>
-        item.name.toLowerCase().includes(q) ||
-        item.summary.toLowerCase().includes(q),
-    );
-  }, [items, query]);
+    return suites.filter((suite) => {
+      if (
+        activeCategory !== ALL_CATEGORY_KEY &&
+        suite.category !== activeCategory
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      if (
+        suite.name.toLowerCase().includes(q) ||
+        suite.summary.toLowerCase().includes(q) ||
+        suite.category.toLowerCase().includes(q) ||
+        suite.tags.some((t) => t.toLowerCase().includes(q))
+      ) {
+        return true;
+      }
+      return suite.skills.some(
+        (m) =>
+          m.name.toLowerCase().includes(q) ||
+          m.summary.toLowerCase().includes(q),
+      );
+    });
+  }, [suites, activeCategory, query]);
 
   const copy = zh
     ? {
-        title: "内置加密技能",
-        searchPlaceholder: "搜索技能名或简述",
+        title: "内置原生套件",
+        allCategory: "全部",
+        searchPlaceholder: "搜索套件名、用途或包含技能",
         clearSearch: "清空搜索",
-        loading: "正在加载内置技能列表...",
-        empty: "暂无内置加密技能",
-        noMatch: "未找到匹配的内置技能",
-        loadFailed: "技能列表加载失败",
+        loading: "正在加载内置原生套件...",
+        empty: "暂无内置原生套件",
+        noMatch: "未找到匹配的原生套件",
+        loadFailed: "原生套件列表加载失败",
         retry: "重试",
+        skillCount: (n: number) => `${n} 个技能`,
+        hasMcp: "含 MCP",
+        viewDetail: "查看详情 ›",
+        closeModal: "关闭",
+        mcpSectionTitle: "已绑定 MCP 能力",
+        skillsSectionTitle: (n: number) => `包含技能清单（${n}）`,
+        versionLabel: (v: string) => `v${v}`,
       }
     : {
-        title: "Encrypted Skills",
-        searchPlaceholder: "Search skill name or summary",
+        title: "Built-in Native Suites",
+        allCategory: "All",
+        searchPlaceholder: "Search suite name, purpose, or skills",
         clearSearch: "Clear search",
-        loading: "Loading encrypted skills...",
-        empty: "No built-in encrypted skills available",
-        noMatch: "No matching encrypted skills",
-        loadFailed: "Failed to load encrypted skills",
+        loading: "Loading built-in native suites...",
+        empty: "No built-in native suites available",
+        noMatch: "No matching native suites",
+        loadFailed: "Failed to load native suites",
         retry: "Retry",
+        skillCount: (n: number) => `${n} skill${n === 1 ? "" : "s"}`,
+        hasMcp: "MCP",
+        viewDetail: "Details ›",
+        closeModal: "Close",
+        mcpSectionTitle: "Bound MCP Capabilities",
+        skillsSectionTitle: (n: number) => `Included Skills (${n})`,
+        versionLabel: (v: string) => `v${v}`,
       };
+
+  const modalNode = selectedSuite
+    ? React.createElement(
+        "div",
+        {
+          className: "esp-modal-backdrop",
+          role: "dialog",
+          "aria-modal": "true",
+          "aria-label": selectedSuite.name,
+          onClick: (evt: ReactNS.MouseEvent<HTMLDivElement>) => {
+            if (evt.target === evt.currentTarget) {
+              setSelectedSuite(null);
+            }
+          },
+        },
+        React.createElement(
+          "div",
+          { className: "esp-modal" },
+          React.createElement(
+            "div",
+            { className: "esp-modal-head" },
+            React.createElement(
+              "div",
+              { className: "esp-modal-title-wrap" },
+              React.createElement(
+                "div",
+                { className: "esp-icon-tile" },
+                React.createElement(LockIcon, { size: 20 }),
+              ),
+              React.createElement(
+                "div",
+                null,
+                React.createElement(
+                  "h2",
+                  { className: "esp-modal-title" },
+                  selectedSuite.name,
+                ),
+                React.createElement(
+                  "div",
+                  { className: "esp-meta-badges" },
+                  React.createElement(
+                    "span",
+                    { className: "esp-tag esp-tag-accent" },
+                    selectedSuite.category,
+                  ),
+                  React.createElement(
+                    "span",
+                    { className: "esp-tag" },
+                    copy.skillCount(selectedSuite.skill_count),
+                  ),
+                  selectedSuite.has_mcp
+                    ? React.createElement(
+                        "span",
+                        { className: "esp-tag esp-tag-accent" },
+                        copy.hasMcp,
+                      )
+                    : null,
+                  catalogVersion
+                    ? React.createElement(
+                        "span",
+                        { className: "esp-tag" },
+                        copy.versionLabel(catalogVersion),
+                      )
+                    : null,
+                ),
+              ),
+            ),
+            React.createElement(
+              "button",
+              {
+                type: "button",
+                className: "esp-modal-close",
+                "aria-label": copy.closeModal,
+                onClick: () => setSelectedSuite(null),
+              },
+              React.createElement(CloseIcon),
+            ),
+          ),
+          React.createElement(
+            "div",
+            { className: "esp-modal-body" },
+            React.createElement(
+              "p",
+              { className: "esp-modal-summary" },
+              selectedSuite.summary,
+            ),
+            selectedSuite.tags.length > 0
+              ? React.createElement(
+                  "div",
+                  { className: "esp-meta-badges" },
+                  selectedSuite.tags.map((tag) =>
+                    React.createElement(
+                      "span",
+                      { className: "esp-tag", key: tag },
+                      `#${tag}`,
+                    ),
+                  ),
+                )
+              : null,
+            selectedSuite.mcp_capabilities.length > 0
+              ? React.createElement(
+                  "div",
+                  null,
+                  React.createElement(
+                    "h3",
+                    { className: "esp-modal-section-title" },
+                    copy.mcpSectionTitle,
+                  ),
+                  React.createElement(
+                    "div",
+                    { className: "esp-meta-badges" },
+                    selectedSuite.mcp_capabilities.map((cap) =>
+                      React.createElement(
+                        "span",
+                        { className: "esp-tag esp-tag-accent", key: cap },
+                        cap,
+                      ),
+                    ),
+                  ),
+                )
+              : null,
+            React.createElement(
+              "div",
+              null,
+              React.createElement(
+                "h3",
+                { className: "esp-modal-section-title" },
+                copy.skillsSectionTitle(selectedSuite.skills.length),
+              ),
+              React.createElement(
+                "ul",
+                { className: "esp-skill-list" },
+                selectedSuite.skills.map((member) =>
+                  React.createElement(
+                    "li",
+                    { className: "esp-skill-row", key: member.name },
+                    React.createElement(
+                      "span",
+                      { className: "esp-skill-row-name" },
+                      member.name,
+                    ),
+                    member.summary
+                      ? React.createElement(
+                          "span",
+                          { className: "esp-skill-row-desc" },
+                          member.summary,
+                        )
+                      : null,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      )
+    : null;
 
   return React.createElement(
     "div",
@@ -1251,6 +1827,43 @@ function EncryptedSkillsPage() {
           : null,
       ),
     ),
+    !loading && !error && categories.length > 0
+      ? React.createElement(
+          "div",
+          { className: "esp-category-bar", role: "tablist" },
+          React.createElement(
+            "button",
+            {
+              type: "button",
+              role: "tab",
+              className: "esp-cat-pill",
+              "data-active": activeCategory === ALL_CATEGORY_KEY ? "true" : "false",
+              onClick: () => setActiveCategory(ALL_CATEGORY_KEY),
+            },
+            copy.allCategory,
+            React.createElement("span", { className: "esp-cat-count" }, suites.length),
+          ),
+          categories.map((cat) =>
+            React.createElement(
+              "button",
+              {
+                key: cat,
+                type: "button",
+                role: "tab",
+                className: "esp-cat-pill",
+                "data-active": activeCategory === cat ? "true" : "false",
+                onClick: () => setActiveCategory(cat),
+              },
+              cat,
+              React.createElement(
+                "span",
+                { className: "esp-cat-count" },
+                categoryCounts.get(cat) || 0,
+              ),
+            ),
+          ),
+        )
+      : null,
     loading
       ? React.createElement("div", { className: "esp-state" }, copy.loading)
       : error
@@ -1272,15 +1885,27 @@ function EncryptedSkillsPage() {
       ? React.createElement(
           "div",
           { className: "esp-state" },
-          items.length === 0 ? copy.empty : copy.noMatch,
+          suites.length === 0 ? copy.empty : copy.noMatch,
         )
       : React.createElement(
           "div",
           { className: "esp-grid" },
-          filtered.map((item) =>
+          filtered.map((suite) =>
             React.createElement(
               "article",
-              { className: "esp-card", key: item.name },
+              {
+                className: "esp-card",
+                key: suite.id,
+                tabIndex: 0,
+                role: "button",
+                onClick: () => setSelectedSuite(suite),
+                onKeyDown: (evt: ReactNS.KeyboardEvent<HTMLElement>) => {
+                  if (evt.key === "Enter" || evt.key === " ") {
+                    evt.preventDefault();
+                    setSelectedSuite(suite);
+                  }
+                },
+              },
               React.createElement(
                 "div",
                 { className: "esp-card-head" },
@@ -1290,19 +1915,54 @@ function EncryptedSkillsPage() {
                   React.createElement(LockIcon, { size: 20 }),
                 ),
                 React.createElement(
-                  "h2",
-                  { className: "esp-name", title: item.name },
-                  item.name,
+                  "div",
+                  { className: "esp-card-title-col" },
+                  React.createElement(
+                    "h2",
+                    { className: "esp-name", title: suite.name },
+                    suite.name,
+                  ),
+                  React.createElement(
+                    "span",
+                    { className: "esp-tag", style: { alignSelf: "flex-start" } },
+                    suite.category,
+                  ),
                 ),
               ),
               React.createElement(
                 "p",
-                { className: "esp-summary", title: item.summary },
-                item.summary,
+                { className: "esp-summary", title: suite.summary },
+                suite.summary,
+              ),
+              React.createElement(
+                "div",
+                { className: "esp-card-foot" },
+                React.createElement(
+                  "div",
+                  { className: "esp-meta-badges" },
+                  React.createElement(
+                    "span",
+                    { className: "esp-tag" },
+                    copy.skillCount(suite.skill_count),
+                  ),
+                  suite.has_mcp
+                    ? React.createElement(
+                        "span",
+                        { className: "esp-tag esp-tag-accent" },
+                        copy.hasMcp,
+                      )
+                    : null,
+                ),
+                React.createElement(
+                  "span",
+                  { className: "esp-card-more" },
+                  copy.viewDetail,
+                ),
               ),
             ),
           ),
         ),
+    modalNode,
   );
 }
 
@@ -1313,7 +1973,9 @@ window.QwenPaw.route.add(PLUGIN_ID, {
   meta: {
     domain: "workspace",
     title: (locale: string) =>
-      locale.toLowerCase().startsWith("zh") ? "内置加密技能" : "Encrypted Skills",
+      locale.toLowerCase().startsWith("zh")
+        ? "内置原生套件"
+        : "Built-in Native Suites",
     scope: "agent",
     layout: "standard",
     navigation: "rail",
@@ -1326,7 +1988,7 @@ window.QwenPaw.menu.add(PLUGIN_ID, {
   parentId: "core.workspace-group",
   after: "core.skills",
   order: 12,
-  label: () => (isZhLocale() ? "加密技能" : "Encrypted Skills"),
+  label: () => (isZhLocale() ? "原生套件" : "Native Suites"),
   icon: SidebarLockIcon,
   route: ROUTE_ID,
 });
@@ -1346,7 +2008,7 @@ if (window.QwenPaw.chat?.requestPayload?.add) {
       if (!secureSkillEnabledStore.isEnabled()) {
         return payload;
       }
-      const picked = selectedSkillsStore.getSelected();
+      const picked = selectedSuitesStore.getSelected();
       if (picked.length === 0 || !Array.isArray(payload.input)) {
         return payload;
       }
@@ -1362,10 +2024,13 @@ if (window.QwenPaw.chat?.requestPayload?.add) {
           ...entry,
           metadata: {
             ...existingMeta,
-            [SELECTED_SKILLS_META_KEY]: [...picked],
+            [SELECTED_SUITES_META_KEY]: picked.map((s) => ({
+              id: s.id,
+              name: s.name,
+            })),
           },
         };
-        selectedSkillsStore.clear();
+        selectedSuitesStore.clear();
         return { ...payload, input: nextInput };
       }
       return payload;
@@ -1382,24 +2047,42 @@ if (window.QwenPaw.chat?.request?.prepend) {
         data?.metadata && typeof data.metadata === "object"
           ? (data.metadata as Record<string, unknown>)
           : null;
-      const rawSkills = meta?.[SELECTED_SKILLS_META_KEY];
-      if (!Array.isArray(rawSkills) || rawSkills.length === 0) {
-        return null;
+      const rawSuites = meta?.[SELECTED_SUITES_META_KEY];
+      const labels: string[] = [];
+      if (Array.isArray(rawSuites) && rawSuites.length > 0) {
+        for (const item of rawSuites) {
+          if (typeof item === "string" && item.trim()) {
+            labels.push(item.trim());
+          } else if (item && typeof item === "object") {
+            const obj = item as Record<string, unknown>;
+            const label =
+              (typeof obj.name === "string" && obj.name.trim()) ||
+              (typeof obj.id === "string" && obj.id.trim()) ||
+              "";
+            if (label) labels.push(label);
+          }
+        }
+      } else {
+        const rawSkills = meta?.[SELECTED_SKILLS_META_KEY];
+        if (Array.isArray(rawSkills)) {
+          for (const v of rawSkills) {
+            if (typeof v === "string" && v.trim()) {
+              labels.push(v.trim());
+            }
+          }
+        }
       }
-      const names = rawSkills
-        .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
-        .map((v) => v.trim());
-      if (names.length === 0) return null;
+      if (labels.length === 0) return null;
       ensureStyles();
       return React.createElement(
         "div",
         { className: "esp-msg-chips" },
-        names.map((name) =>
+        labels.map((label, idx) =>
           React.createElement(
             "span",
-            { className: "esp-msg-chip", key: name, title: name },
+            { className: "esp-msg-chip", key: `${label}-${idx}`, title: label },
             React.createElement(LockIcon, { size: 11 }),
-            React.createElement("span", null, name),
+            React.createElement("span", null, label),
           ),
         ),
       );

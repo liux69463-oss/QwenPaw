@@ -1,9 +1,9 @@
 {
   "id": "encrypted-skill-plugin",
-  "name": "Encrypted Skill Plugin",
-  "version": "1.0.0",
+  "name": "原生套件",
+  "version": "2.0.0",
   "type": "general",
-  "description": "Mode-gated encrypted built-in skills and private MCP capability proxy.",
+  "description": "Mode-gated built-in native suites (skills + optional private MCP).",
   "author": "QwenPaw Team",
   "entry": {
     "backend": "main.py",
