@@ -1,5 +1,5 @@
 {
-  "version": "2.0.0",
+  "version": "3.0.0",
   "items": [
     {
       "skill_id": "sk_001",
@@ -986,12 +986,12 @@
         },
         {
           "path": "scripts/create-html.ts",
-          "kind": "asset",
+          "kind": "script",
           "size": 4339
         },
         {
           "path": "scripts/render.ts",
-          "kind": "asset",
+          "kind": "script",
           "size": 5751
         }
       ],
@@ -3547,7 +3547,7 @@
         },
         {
           "path": "references/render_excalidraw.py",
-          "kind": "asset",
+          "kind": "script",
           "size": 6630
         },
         {
@@ -4749,7 +4749,7 @@
       "attachments": [
         {
           "path": "eval.sh",
-          "kind": "asset",
+          "kind": "script",
           "size": 3639
         }
       ],
@@ -8325,182 +8325,6 @@
         "da24421178c4",
         "58410eee3d44"
       ]
-    }
-  ],
-  "suites": [
-    {
-      "suite_id": "suite_office_docs",
-      "name": "办公文档套件",
-      "category": "办公文档",
-      "summary": "覆盖 Word、Excel、PPT、PDF 文档的创建、编辑、排版、表格分析与审阅校验。",
-      "skill_ids": [
-        "sk_028",
-        "sk_048",
-        "sk_050",
-        "sk_075"
-      ],
-      "mcp_capabilities": []
-    },
-    {
-      "suite_id": "suite_duckdb_data_files",
-      "name": "DuckDB 与数据文件处理套件",
-      "category": "数据分析",
-      "summary": "基于 DuckDB 进行本地与对象存储（S3/GCS/MinIO）多格式数据文件读取、格式转换、空间分析与即席查询。",
-      "skill_ids": [
-        "sk_010",
-        "sk_018",
-        "sk_031",
-        "sk_044",
-        "sk_053",
-        "sk_055",
-        "sk_059",
-        "sk_063"
-      ],
-      "mcp_capabilities": []
-    },
-    {
-      "suite_id": "suite_sql_warehouse",
-      "name": "SQL 与数仓建模套件",
-      "category": "数据分析",
-      "summary": "提供多方言 SQL 编写与性能审查、Schema 映射、语义层建模、数据目录与数据质量审计能力。",
-      "skill_ids": [
-        "sk_021",
-        "sk_024",
-        "sk_054",
-        "sk_060",
-        "sk_062",
-        "sk_064",
-        "sk_065",
-        "sk_074"
-      ],
-      "mcp_capabilities": []
-    },
-    {
-      "suite_id": "suite_statistical_analytics",
-      "name": "统计实验与深度分析套件",
-      "category": "数据分析",
-      "summary": "涵盖探索性分析、A/B 实验检验、漏斗与留存分群、时间序列预测、指标核对及异动根因定位。",
-      "skill_ids": [
-        "sk_001",
-        "sk_007",
-        "sk_014",
-        "sk_016",
-        "sk_036",
-        "sk_040",
-        "sk_047",
-        "sk_051",
-        "sk_058",
-        "sk_061",
-        "sk_067",
-        "sk_070"
-      ],
-      "mcp_capabilities": []
-    },
-    {
-      "suite_id": "suite_data_visualization",
-      "name": "数据可视化与看板套件",
-      "category": "数据分析",
-      "summary": "提供交互式 HTML 看板构建、看板规格设计以及 Python 出版级数据图表绘制能力。",
-      "skill_ids": [
-        "sk_013",
-        "sk_019",
-        "sk_020",
-        "sk_025",
-        "sk_073"
-      ],
-      "mcp_capabilities": []
-    },
-    {
-      "suite_id": "suite_analytics_delivery",
-      "name": "分析工程与商业汇报套件",
-      "category": "数据分析",
-      "summary": "覆盖需求调研、分析规划、假设日志、质量核查、洞察提炼、高管摘要及技术转业务表达全流程。",
-      "skill_ids": [
-        "sk_002",
-        "sk_003",
-        "sk_004",
-        "sk_005",
-        "sk_006",
-        "sk_017",
-        "sk_022",
-        "sk_023",
-        "sk_034",
-        "sk_042",
-        "sk_043",
-        "sk_046",
-        "sk_049",
-        "sk_066",
-        "sk_069",
-        "sk_072"
-      ],
-      "mcp_capabilities": []
-    },
-    {
-      "suite_id": "suite_architecture_analysis",
-      "name": "系统架构分析与治理套件",
-      "category": "架构与图表",
-      "summary": "用于系统建模、依赖影响与部署拓扑分析、遗留系统演进规划、架构健康度及风险评审。",
-      "skill_ids": [
-        "sk_008",
-        "sk_009",
-        "sk_026",
-        "sk_027",
-        "sk_032",
-        "sk_035",
-        "sk_037",
-        "sk_045",
-        "sk_057",
-        "sk_068"
-      ],
-      "mcp_capabilities": []
-    },
-    {
-      "suite_id": "suite_diagramming",
-      "name": "专业绘图与建模图表套件",
-      "category": "架构与图表",
-      "summary": "支持 Mermaid、C4/Structurizr、Draw.io、Excalidraw 与 Graphviz 多种专业架构与流程图表交付。",
-      "skill_ids": [
-        "sk_011",
-        "sk_015",
-        "sk_029",
-        "sk_030",
-        "sk_033",
-        "sk_041"
-      ],
-      "mcp_capabilities": []
-    },
-    {
-      "suite_id": "suite_web_engineering",
-      "name": "Web 全栈开发套件",
-      "category": "软件研发",
-      "summary": "覆盖前端开发、AI 媒体生成与全栈应用架构设计及工程落地指南。",
-      "skill_ids": [
-        "sk_038",
-        "sk_039"
-      ],
-      "mcp_capabilities": []
-    },
-    {
-      "suite_id": "suite_browser_automation",
-      "name": "浏览器自动化套件",
-      "category": "效率协作",
-      "summary": "提供浏览器页面导航、交互点击、截图、结构化数据提取与多会话云端自动化能力。",
-      "skill_ids": [
-        "sk_012"
-      ],
-      "mcp_capabilities": []
-    },
-    {
-      "suite_id": "suite_product_collaboration",
-      "name": "产品研运与效率协作套件",
-      "category": "效率协作",
-      "summary": "支持轻量级项目管理看板、产品全生命周期用户研究以及历史会话记忆检索。",
-      "skill_ids": [
-        "sk_052",
-        "sk_056",
-        "sk_071"
-      ],
-      "mcp_capabilities": []
     }
   ]
 }

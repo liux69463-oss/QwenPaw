@@ -1,7 +1,7 @@
 {
   "plugin_id": "corp-encrypted-skills",
-  "plugin_version": "2.0.0",
-  "packed_at": "2026-11-30T03:21:43.970981+00:00",
+  "plugin_version": "3.0.0",
+  "packed_at": "2026-12-03T03:14:40.600382+00:00",
   "vault_format_version": 2,
   "kms_key_id": "kek-local-dev",
   "has_mcp_config": false,
@@ -113,8 +113,8 @@
       "dir_name": "beautiful-mermaid",
       "display_name": "beautiful-mermaid",
       "doc_count": 1,
-      "script_count": 0,
-      "asset_count": 2,
+      "script_count": 2,
+      "asset_count": 0,
       "ignored_count": 0,
       "warnings": []
     },
@@ -333,8 +333,8 @@
       "dir_name": "excalidraw-diagram-skill",
       "display_name": "excalidraw-diagram",
       "doc_count": 4,
-      "script_count": 0,
-      "asset_count": 2,
+      "script_count": 1,
+      "asset_count": 1,
       "ignored_count": 0,
       "warnings": []
     },
@@ -443,8 +443,8 @@
       "dir_name": "install-duckdb",
       "display_name": "install-duckdb",
       "doc_count": 0,
-      "script_count": 0,
-      "asset_count": 1,
+      "script_count": 1,
+      "asset_count": 0,
       "ignored_count": 0,
       "warnings": []
     },
